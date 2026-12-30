@@ -8,6 +8,28 @@ var PlaylistMatchLibrary = (function () {
     setItem: (key, value) => localStorage.setItem(key, value)
   });
 
+  function lookupLabel(reason) {
+    if (reason === "unlinked") return "no matching Spotify ID in Wikidata";
+    if (reason === "untagged") return "matched, no usable genres";
+    return reason || "lookup unavailable";
+  }
+
+  function coverageDetails(rows, selected) {
+    const gaps = [];
+    for (const [uri, row] of rows) {
+      if (uri === selected || !row.song) continue;
+      const artist = row.song.artistUri ? lookupLabel(row.artistReason) : "no Spotify artist ID";
+      gaps.push(h("li", { key: uri },
+        h("strong", null, label(row.song)),
+        h("p", null, "Track: " + lookupLabel(row.trackReason) + ". First artist: " + artist + ".")
+      ));
+    }
+    return gaps.length > 0 && h("details", null,
+      h("summary", null, "Why " + gaps.length + (gaps.length === 1 ? " song was skipped" : " songs were skipped")),
+      h("ul", null, gaps)
+    );
+  }
+
   function Finder({ song, playlists, profiles }) {
     const [busy, setBusy] = React.useState(false);
     const [result, setResult] = React.useState(null);
@@ -173,13 +195,16 @@ var PlaylistMatchLibrary = (function () {
             setNotice("");
           } }, "Clear profiles and match names"),
           playlists.filter(p => profiles.has(p.uri)).map(p => {
-            const summary = PlaylistMatchEngine.playlistProfile(profiles.get(p.uri), song?.uri);
+            const rows = profiles.get(p.uri);
+            const summary = PlaylistMatchEngine.playlistProfile(rows, song?.uri);
             const top = summary.genres.sort((a, b) => b.weight - a.weight).slice(0, 4);
             return h("div", { key: p.uri, className: "pm-profile" },
               h("strong", null, p.name),
               h("p", null, summary.covered + " of " + summary.total + " songs with genres, " +
                 summary.missing + " missing, " + summary.failed + " failed." +
                 (summary.present ? " Selected song already present and excluded." : "")),
+              summary.covered > 0 && h("p", null, summary.tracks + " from track genres, " + summary.artists + " from artist fallback."),
+              coverageDetails(rows, song?.uri),
               top.length > 0 && h("p", null, top.map(tag => tag.name).join(", ")),
               !summary.covered && h("p", null, "No other tagged songs to compare.")
             );

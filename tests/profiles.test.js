@@ -81,3 +81,15 @@ test("splits one song's influence among its tags and rejects self-only matches",
   assert.deepEqual(engine.playlistProfile(rows).genres.map(tag => tag.weight), [0.75, 0.25]);
   assert.deepEqual(engine.matchContents(rock, [{ uri: "a" }], new Map([["a", new Map([[song.uri, track]])]]), song.uri), []);
 });
+
+test("retains separate track and artist evidence for skipped songs", async () => {
+  const fake = { lookup: async (_, [provider]) => ({
+    genres: [], cached: [], failed: [],
+    reason: provider.id === "wikidata-track" ? "unlinked" : "untagged"
+  }) };
+  const rows = await profiles.analyze([song, { ...other, artistUri: null }], fake, signal, () => {});
+  assert.equal(rows.get(song.uri).trackReason, "unlinked");
+  assert.equal(rows.get(song.uri).artistReason, "untagged");
+  assert.equal(rows.get(other.uri).artistReason, undefined);
+  assert.equal(engine.playlistProfile(rows).missing, 2);
+});

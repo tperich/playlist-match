@@ -8,7 +8,7 @@ var PlaylistMatchProfiles = (function (providers) {
     const artist = await metadata.lookup(song, [providers.wikidata("artist")]);
     signal?.throwIfAborted();
     if (!artist.genres.length && track.failed.length && !artist.failed.length) return { ...track, source: "track" };
-    return { ...artist, source: "artist", cached: [...track.cached, ...artist.cached] };
+    return { ...artist, trackReason: track.reason, source: "artist", cached: [...track.cached, ...artist.cached] };
   }
 
   async function analyze(tracks, metadata, signal, progress) {
@@ -25,7 +25,13 @@ var PlaylistMatchProfiles = (function (providers) {
         throw Error("Three consecutive lookups failed. Check your connection and retry to reuse cached results.");
       }
       hits += result.cached.length;
-      rows.set(song.uri, { genres: result.genres, source: result.source, failed: !!result.failed.length });
+      const row = { genres: result.genres, source: result.source, failed: !!result.failed.length };
+      if (!result.genres.length) {
+        row.song = song;
+        row.trackReason = result.source === "track" ? result.reason : result.trackReason;
+        row.artistReason = result.source === "artist" ? result.reason : undefined;
+      }
+      rows.set(song.uri, row);
       progress({ done: rows.size, total: unique.size, hits });
     }
     return rows;
