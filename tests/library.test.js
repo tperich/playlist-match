@@ -118,6 +118,9 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.ok(!JSON.stringify([...cache]).includes(song.name));
   assert.ok(screen().includes("1. Doom Metal"));
   assert.ok(screen().includes("100%"));
+  const meters = screen().filter(node => node.props?.className === "pm-meter");
+  assert.equal(meters.length, 1);
+  assert.equal(meters[0].children[0].props.style.width, "100%");
   screen().find(node => node.children?.includes("Open playlist")).props.onClick();
   assert.equal(destination, "/playlist/A");
   Player.data.item = { ...song, uri: "spotify:track:CCCCCCCCCCCCCCCCCCCCCC" };

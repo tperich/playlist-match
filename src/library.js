@@ -52,6 +52,8 @@ var PlaylistMatchLibrary = (function () {
           h("article", { key: item.uri, className: "pm-match" },
             h("h4", null, (index + 1) + ". " + item.name,
               h("span", { className: "pm-similarity" }, Math.round(item.score * 100) + "%")),
+            h("div", { className: "pm-meter", "aria-hidden": true },
+              h("span", { style: { width: Math.round(item.score * 100) + "%" } })),
             h("p", null, item.explanation),
             h("button", {
               className: "pm-open",

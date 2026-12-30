@@ -59,7 +59,7 @@ var PlaylistMatchApp = (function () {
                     h("strong", { className: "pm-score" }, Math.round(item.score * 100) + "%")
                   ),
                   h("div", { className: "pm-trackcount" }, item.trackCount + " tracks · " + item.explanation),
-                  h("div", { className: "pm-meter" }, h("span", { style: { width: (item.score * 100) + "%" } }))
+                  h("div", { className: "pm-meter" }, h("span", { style: { width: Math.round(item.score * 100) + "%" } }))
                 )
               ),
               h("p", { className: "pm-footnote" }, "Scores are similarity measures, not probabilities. Demo data only; no Spotify library changes are made.")

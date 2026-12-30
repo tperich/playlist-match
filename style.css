@@ -29,7 +29,7 @@
 .pm-result-name { font-size:15px;font-weight:700;flex:1; }
 .pm-score { color:#1ed760;font-size:17px;font-variant-numeric:tabular-nums; }
 .pm-trackcount { font-size:11px;margin:7px 0 10px 29px; }
-.pm-meter { height:4px;background:var(--spice-button,#333);border-radius:9px;margin-left:29px;overflow:hidden; }
+.pm-meter { width:100%;height:5px;background:#ffffff1f;border-radius:9px;margin:10px 0 0;overflow:hidden; }
 .pm-meter span { display:block;height:100%;background:#1ed760;border-radius:9px; }
 .pm-empty { text-align:center;padding:56px 12px;color:var(--spice-subtext,#aaa); }
 .pm-empty-icon { font-size:34px;color:#1ed760; }
