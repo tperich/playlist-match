@@ -18,9 +18,18 @@ var PlaylistMatchLibrary = (function () {
       try {
         const result = await metadata.lookup(song, [PlaylistMatchMetadata.wikidata(kind)]);
         const source = kind === "track" ? "Track" : "First artist";
-        setMessage(result.failed.length ? "Wikidata lookup failed. Try again later." :
-          source + (result.cached.length ? " (cached)" : "") + ": " +
-          (result.genres.map(tag => tag.name).join(", ") || "No genres listed."));
+        const prefix = source + (result.cached.length ? " (cached)" : "") + ": ";
+        if (result.failed.length) {
+          const detail = result.reason === "timeout" ? "Request timed out" :
+            result.reason === "HTTP 429" ? "Wikidata rate limit reached" :
+            "Lookup failed (" + (result.reason || "missing ID") + ")";
+          setMessage(source + ": " + detail + ". Try again later.");
+        } else {
+          const missing = result.reason === "unlinked" ? "No Wikidata match for this Spotify ID." :
+            "Wikidata matched this ID but listed no usable genres.";
+          setMessage(prefix + (result.genres.map(tag => tag.name).join(", ") ||
+            (kind === "track" && song.artistUri ? missing + " Try Check artist genres." : missing)));
+        }
       } finally {
         setBusy(false);
       }

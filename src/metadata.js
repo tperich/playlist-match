@@ -17,18 +17,22 @@ var PlaylistMatchMetadata = (function () {
       id: "wikidata-" + kind,
       cacheKey: identifier,
       async lookup(song, signal) {
+        const match = '?item wdt:' + property + ' "' + identifier(song) + '" .';
+        // Anchor both branches by Spotify ID so missing genres still return the item.
         const query = new URLSearchParams({
-          query: 'SELECT DISTINCT ?genreLabel WHERE { ?item wdt:' + property + ' "' + identifier(song) +
-            '" ; wdt:P136 ?genre . SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 20',
+          query: 'SELECT DISTINCT ?item ?genreLabel WHERE { { ' + match + ' } UNION { ' + match +
+            ' ?item wdt:P136 ?genre . SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } } LIMIT 20',
           format: "json"
         });
         const data = await request("https://query.wikidata.org/sparql?" + query, {
           signal, headers: { [typeof window === "undefined" ? "User-Agent" : "Api-User-Agent"]: "PlaylistMatch/0.2 (https://github.com/tperich/playlist-match)" }
         });
         if (!Array.isArray(data?.results?.bindings)) throw Error("Invalid Wikidata response");
-        return data.results.bindings.map(row => row.genreLabel.value)
+        if (!data.results.bindings.length) return { tags: [], reason: "unlinked" };
+        const tags = data.results.bindings.map(row => row.genreLabel?.value)
           .filter(name => name && !/^Q[0-9]+$/.test(name))
           .map(name => ({ name, count: 1 }));
+        return tags.length ? tags : { tags, reason: "untagged" };
       }
     };
   }
@@ -55,7 +59,7 @@ var PlaylistMatchMetadata = (function () {
 
   async function fetchJson(url, options) {
     const response = await fetch(url, { ...options, credentials: "omit", referrerPolicy: "no-referrer" });
-    if (!response.ok) throw Error("Provider HTTP " + response.status);
+    if (!response.ok) throw Object.assign(Error("Provider HTTP " + response.status), { status: response.status });
     return response.json();
   }
 
@@ -85,21 +89,26 @@ var PlaylistMatchMetadata = (function () {
       try {
         identity = provider.cacheKey ? provider.cacheKey(song) : [normalize(song.title), normalize(song.artists[0])];
       } catch { return Promise.resolve({ tags: [], failed: true }); }
-      const key = "playlistmatch:v1:" + JSON.stringify([provider.id, identity]);
+      const key = "playlistmatch:v2:" + JSON.stringify([provider.id, identity]);
       if (pending.has(key)) return pending.get(key);
       try {
         const cached = JSON.parse(storage.getItem(key));
-        if (cached?.expires > now() && Array.isArray(cached.tags)) return Promise.resolve({ tags: cached.tags, cached: true });
+        if (cached?.expires > now() && Array.isArray(cached.tags)) return Promise.resolve({ tags: cached.tags, reason: cached.reason, cached: true });
       } catch { /* Storage may be disabled or corrupt. */ }
 
-      const task = schedule(provider, song).then(rows => {
+      const task = schedule(provider, song).then(response => {
+        const rows = Array.isArray(response) ? response : response.tags;
+        const reason = response.reason;
         const tags = rows.filter(row => typeof row?.name === "string" && Number.isFinite(Number(row.count)) && Number(row.count) > 0);
         const expires = now() + (tags.length ? 7 * day : day);
         try {
-          storage.setItem(key, JSON.stringify({ tags, expires }));
+          storage.setItem(key, JSON.stringify({ tags, expires, reason }));
         } catch { /* A full cache still permits in-memory matching. */ }
-        return { tags, cached: false };
-      }).catch(() => ({ tags: [], failed: true })).finally(() => pending.delete(key));
+        return { tags, cached: false, reason };
+      }).catch(error => ({
+        tags: [], failed: true,
+        reason: error?.name === "AbortError" ? "timeout" : error?.status ? "HTTP " + error.status : "unavailable"
+      })).finally(() => pending.delete(key));
       pending.set(key, task);
       return task;
     }
@@ -114,6 +123,7 @@ var PlaylistMatchMetadata = (function () {
       const names = flag => providers.filter((_, index) => results[index][flag]).map(provider => provider.id);
       return {
         genres: Object.entries(engine.buildProfile(tags)).map(([name, weight]) => ({ name, weight })),
+        ...(results.length === 1 && results[0].reason ? { reason: results[0].reason } : {}),
         failed: names("failed"), cached: names("cached")
       };
     }

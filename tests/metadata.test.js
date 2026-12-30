@@ -88,3 +88,18 @@ test("artist evidence uses a separate ID and rejects unsafe queries before dispa
   const valid = await service.lookup({ ...song, artistUri: "spotify:artist:" + "B".repeat(22) }, [provider]);
   assert.deepEqual(valid.genres, [{ name: "rock", weight: 1 }]);
 });
+
+test("distinguishes missing IDs, missing genres and retryable failures", async () => {
+  for (const [bindings, reason] of [[[], "unlinked"], [[{ item: { value: "Q1" } }], "untagged"]]) {
+    const service = setup();
+    const provider = metadata.wikidata("track", async () => ({ results: { bindings } }));
+    assert.equal((await service.lookup(song, [provider])).reason, reason);
+    const hit = await service.lookup(song, [provider]);
+    assert.equal(hit.reason, reason);
+    assert.deepEqual(hit.cached, ["wikidata-track"]);
+  }
+  const service = setup();
+  const provider = metadata.wikidata("track", async () => { throw Object.assign(Error(), { status: 429 }); });
+  assert.equal((await service.lookup(song, [provider])).reason, "HTTP 429");
+  assert.equal(service.entries.size, 0);
+});
