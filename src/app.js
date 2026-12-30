@@ -2,7 +2,7 @@ var PlaylistMatchApp = (function () {
   const React = Spicetify.React;
   const h = React.createElement;
 
-  class App extends React.Component {
+  class Demo extends React.Component {
     constructor(props) {
       super(props);
       this.state = {
@@ -28,14 +28,14 @@ var PlaylistMatchApp = (function () {
 
     render() {
       const track = PlaylistMatchDemoData.tracks.find((item) => item.id === this.state.selectedTrackId);
-      return h("main", { className: "pm-shell" },
+      return h("main", { className: "pm-demo" },
         h("header", { className: "pm-header" },
           h("div", { className: "pm-mark" }, "♫"),
           h("div", null,
             h("div", { className: "pm-title" }, "PlaylistMatch"),
             h("div", { className: "pm-subtitle" }, "Find the right home for a song")
           ),
-          h("span", { className: "pm-pill" }, "LOCAL MATCHING")
+          h("span", { className: "pm-pill" }, "DEMO")
         ),
         h("section", { className: "pm-panel" },
           h("label", { className: "pm-label", htmlFor: "pm-track" }, "SELECT A TRACK"),
@@ -72,6 +72,15 @@ var PlaylistMatchApp = (function () {
         h("footer", { className: "pm-footer" }, "MVP 0.1 · Manual recommendations · No AI")
       );
     }
+  }
+
+  function App() {
+    const [demo, setDemo] = React.useState(false);
+    return h("div", { className: "pm-shell" },
+      h("button", { className: "pm-button", onClick: () => setDemo(!demo) },
+        demo ? "Back to Spotify library" : "Try demo matching"),
+      demo ? h(Demo) : h(PlaylistMatchLibrary)
+    );
   }
 
   return App;
