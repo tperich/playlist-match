@@ -2,15 +2,17 @@
 
 A Spicetify Custom App that recommends an existing playlist for a selected song using deterministic genre similarity. No LLMs, no cloud backend.
 
-## Phase 1 — read-only library inspection
+## Find a playlist
 
-Open PlaylistMatch and click **Load library** to capture the current song (including paused playback) and list owned or editable playlists inside folders. Select a playlist to read all pages and preview ten distinct songs. Refresh after changing songs. Episodes, local files and unavailable rows without track identity are skipped. Repeated track URIs count once per playlist. Followed playlists without edit rights are excluded.
+Opening PlaylistMatch loads owned or editable playlists and follows the current song, including paused playback. Click **Find a playlist** to compare song genres with your playlist names. If the track has no usable genres or the lookup fails, the first artist supplies fallback genres when available. A rate limit stops the search. Changing songs clears the result without making external requests.
 
-**Try demo matching** runs the original fixture ranking offline. Live recommendations need genre profiles first. Playlist inspection is read-only.
+Up to five matches show weighted Jaccard similarity against genre terms in the title. A playlist named Stoner Metal can match a stoner rock tag through an alias. Arbitrary names need future track profiles. **Open playlist** opens the Spotify destination. All actions are read-only.
+
+Expand **Library tools** to refresh or inspect the first ten distinct songs after pagination. **Try demo matching** runs the original fixtures offline.
 
 ## Keyless genre lookup
 
-After loading the library, choose **Check track genres** or **Check artist genres** (when the first artist URI is available). Each manual cache miss sends one Spotify ID to [Wikidata](https://query.wikidata.org/). No developer account or API key is required. Track and artist evidence stay separate. Missing links and missing genres both produce empty results. A cached miss expires after one day and a hit after seven days. Network errors are not cached. Requests share a queue with a 1.1 second gap and a 15-second timeout.
+Each manual cache miss sends one Spotify ID to [Wikidata](https://query.wikidata.org/). No developer account or API key is required. Track and artist evidence stay separate. Missing links and missing genres both produce empty results. A cached miss expires after one day and a hit after seven days. Network errors are not cached. Requests share a queue with a 1.1 second gap and a 15-second timeout.
 
 The lookup uses [Spotify track ID](https://www.wikidata.org/wiki/Property:P2207) or [artist ID](https://www.wikidata.org/wiki/Property:P1902) with [genre](https://www.wikidata.org/wiki/Property:P136). MusicBrainz remains disabled pending transport verification. Keep bulk indexing off the public query service until coverage and usage limits have been evaluated.
 
@@ -27,7 +29,7 @@ Run either command from the repository root to install or refresh the app. Both 
 - Windows PowerShell: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 - Bash: ash ./install.sh (WSL uses the Windows installer when spicetify.exe is on PATH.)
 
-Open PlaylistMatch in the sidebar and select **Load library**.
+Open PlaylistMatch in the sidebar and select **Find a playlist**.
 
 ## Development checks
 

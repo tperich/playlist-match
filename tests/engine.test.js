@@ -20,3 +20,12 @@ test("ranks a genre-compatible playlist above an unrelated one", () => {
 test("returns zero for empty profiles", () => {
   assert.equal(Engine.weightedJaccard([], []), 0);
 });
+
+test("matches whole genre phrases and aliases in playlist names only", () => {
+  const genres = [{ name: "stoner rock", weight: 1 }, { name: "doom metal", weight: 1 }];
+  const lists = ["Stoner Metal", "Doom Metal + Stoner Rock", "Doomed", "Favorites", "Stoner-Rock 2026"];
+  const matches = Engine.matchNames(genres, lists.map(name => ({ name })));
+  assert.deepEqual(matches.map(item => item.name), [lists[1], lists[0], lists[4]]);
+  assert.equal(matches[0].score, 1);
+  assert.deepEqual(Engine.matchNames([], lists.map(name => ({ name }))), []);
+});

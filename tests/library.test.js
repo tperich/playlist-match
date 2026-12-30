@@ -26,14 +26,19 @@ function loadApp(client, fetch, localStorage) {
 }
 
 test("library UI handles paused playback, nested paging, empty lists and refresh", async () => {
-  const song = { uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA", name: "Example", artists: [{ name: "Artist" }] };
-  const list = { uri: "spotify:playlist:A", name: "Nested", isOwnedBySelf: true };
+  const song = { uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA", name: "Example", artists: [{ name: "Artist", uri: "spotify:artist:BBBBBBBBBBBBBBBBBBBBBB" }] };
+  const list = { uri: "spotify:playlist:A", name: "Doom Metal", isOwnedBySelf: true };
   const empty = { ...list, uri: "spotify:playlist:B", name: "Empty" };
   const rows = Array.from({ length: 51 }, () => song);
   rows.push(null, { ...song, uri: "spotify:track:B" });
   const offsets = [];
-  const Player = { data: { item: song, isPaused: true } };
+  let changed;
+  const Player = {
+    addEventListener(event, listener) { assert.equal(event, "songchange"); changed = listener; },
+    data: { item: song, isPaused: true } };
+  let destination;
   const Platform = {
+    History: { push(path) { destination = path; } },
     RootlistAPI: { getContents: async () => ({ items: [{ type: "folder", items: [list, empty] }] }) },
     PlaylistAPI: { getContents: async (uri, { offset, limit }) => {
       offsets.push(offset);
@@ -47,7 +52,11 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   let active;
   const React = {
     Component: class {},
-    useEffect() {},
+    useRef(value) { return React.useState({ current: value })[0]; },
+    useEffect(callback) {
+      const index = active.index++;
+      if (!(index in active.values)) active.values[index] = callback();
+    },
     useState(initial) {
       const slot = active;
       const index = slot.index++;
@@ -64,6 +73,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   const fetch = async (url, options) => {
     assert.match(options.headers["Api-User-Agent"], /PlaylistMatch/);
     requests.push(new URL(url));
+    if (requests.length === 2) return { ok: true, json: async () => ({ results: { bindings: [] } }) };
     return { ok: true, json: async () => ({ results: { bindings: [{ genreLabel: { value: "doom" } }] } }) };
   };
   const render = loadApp({ React, Platform, Player }, fetch, localStorage);
@@ -83,9 +93,11 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
     visit(render());
     return nodes;
   }
-  await screen().find(node => node.children?.includes("Load library")).props.onClick();
-  assert.ok(screen().includes("At refresh: Artist \u2014 Example"));
-  assert.ok(screen().includes("Check track genres"));
+  screen();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(screen().includes("Artist \u2014 Example"));
+  assert.ok(screen().includes("Find a playlist"));
+  assert.ok(!screen().some(node => node.type === "details" && node.props?.open));
   const choose = value => screen().find(node => node.type === "select").props.onChange({ target: { value } });
   await choose(list.uri);
   assert.deepEqual(offsets, [0, 50]);
@@ -93,9 +105,9 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));
   assert.equal(requests.length, 0);
-  assert.ok(screen().includes("v0.2.1"));
+  assert.ok(screen().includes("v0.3.0"));
   assert.ok(!screen().some(node => node.type === "input"));
-  const lookup = () => screen().find(node => node.children?.includes("Check track genres")).props.onClick();
+  const lookup = () => screen().find(node => node.children?.includes("Find a playlist")).props.onClick();
   await lookup();
   assert.ok(screen().includes("Track: doom metal"));
   await lookup();
@@ -104,8 +116,23 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.equal(requests[0].hostname, "query.wikidata.org");
   assert.ok(!requests[0].searchParams.get("query").includes(song.name));
   assert.ok(!JSON.stringify([...cache]).includes(song.name));
+  assert.ok(screen().includes("1. Doom Metal"));
+  assert.ok(screen().includes("100%"));
+  const meters = screen().filter(node => node.props?.className === "pm-meter");
+  assert.equal(meters.length, 1);
+  assert.equal(meters[0].children[0].props.style.width, "100%");
+  screen().find(node => node.children?.includes("Open playlist")).props.onClick();
+  assert.equal(destination, "/playlist/A");
+  Player.data.item = { ...song, uri: "spotify:track:CCCCCCCCCCCCCCCCCCCCCC" };
+  changed();
+  assert.equal(requests.length, 1);
+  await lookup();
+  assert.equal(requests.length, 3);
+  assert.match(requests[1].searchParams.get("query"), /P2207/);
+  assert.match(requests[2].searchParams.get("query"), /P1902/);
+  assert.ok(screen().includes("Artist (artist): doom metal"));
   Player.data = null;
-  await screen().find(node => node.children?.includes("Refresh library")).props.onClick();
-  assert.ok(screen().includes("No Spotify song selected."));
-  assert.ok(!screen().includes("Check track genres"));
+  changed();
+  assert.ok(screen().includes("Play a song in Spotify to find a playlist."));
+  assert.ok(!screen().includes("Find a playlist"));
 });
