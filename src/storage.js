@@ -35,6 +35,8 @@ var PlaylistMatchStorage = (function () {
       if (!(rows instanceof Map)) continue;
       const valid = [...rows].every(([id, row]) =>
         typeof id === "string" && Array.isArray(row?.genres) &&
+        (row.artistUris === undefined || (Array.isArray(row.artistUris) &&
+          row.artistUris.every(uri => typeof uri === "string" && /^spotify:artist:[a-zA-Z0-9]+$/.test(uri)))) &&
         row.genres.every(tag => typeof tag?.name === "string" && Number.isFinite(tag.weight)) &&
         (!row.song || (typeof row.song.title === "string" && Array.isArray(row.song.artists))));
       if (valid) profiles.set(uri, rows);

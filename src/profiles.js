@@ -18,6 +18,12 @@ var PlaylistMatchProfiles = (function (providers) {
     let failures = 0;
     for (const song of unique.values()) {
       signal.throwIfAborted();
+      const artistUris = song.artistUris || (song.artistUri ? [song.artistUri] : []);
+      if (!metadata) {
+        rows.set(song.uri, { artistUris, genres: [], source: "local", failed: false });
+        progress({ done: rows.size, total: unique.size, hits });
+        continue;
+      }
       const result = await evidenceFor(song, metadata, signal);
       if (result.reason === "HTTP 429") throw Error("Wikidata rate limit reached. Retry later to reuse cached results.");
       failures = result.failed.length ? failures + 1 : 0;
@@ -25,7 +31,7 @@ var PlaylistMatchProfiles = (function (providers) {
         throw Error("Three consecutive lookups failed. Check your connection and retry to reuse cached results.");
       }
       hits += result.cached.length;
-      const row = { genres: result.genres, source: result.source, failed: !!result.failed.length };
+      const row = { artistUris, genres: result.genres, source: result.source, failed: !!result.failed.length };
       if (!result.genres.length) {
         row.song = song;
         row.trackReason = result.source === "track" ? result.reason : result.trackReason;

@@ -129,3 +129,13 @@ test("a failed or canceled playlist read stops the batch before metadata leaves 
   };
   await assert.rejects(run(), { name: "AbortError" });
 });
+
+test("local analysis retains every artist credit without external genre evidence", async () => {
+  const credits = [song.artistUri, "spotify:artist:" + "F".repeat(22)];
+  const rows = await profiles.analyze([{ ...song, artistUris: credits }, other], null, signal, () => {});
+  assert.deepEqual(rows.get(song.uri).artistUris, credits);
+  const summary = engine.playlistProfile(rows);
+  assert.equal(summary.local, 2);
+  assert.equal(summary.missing, 0);
+  assert.equal(summary.identified, 2);
+});

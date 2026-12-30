@@ -9,7 +9,7 @@ test("snapshots the player and ignores non-song playback", () => {
   const adapter = create({ Player });
   assert.equal(adapter.currentTrack(), null);
   Player.data = { item: song };
-  assert.deepEqual(adapter.currentTrack(), { uri: song.uri, title: "Song", artistUri: "spotify:artist:A", artists: ["Artist"] });
+  assert.deepEqual(adapter.currentTrack(), { uri: song.uri, title: "Song", artistUri: "spotify:artist:A", artistUris: ["spotify:artist:A"], artists: ["Artist"] });
   Player.data.item = { uri: "spotify:episode:B", name: "Podcast" };
   assert.equal(adapter.currentTrack(), null);
 });
@@ -66,4 +66,10 @@ test("reads playlist size with a single small Spotify page and rejects unknown t
   });
   assert.equal(await adapter.playlistSize(uri), 314);
   await assert.rejects(reader(async () => ({ totalLength: -1 })).playlistSize(uri), /playlist size/);
+});
+
+test("keeps all distinct Spotify artist IDs and skips missing or invalid identities", () => {
+  const second = { name: "Guest", uri: "spotify:artist:B" };
+  const Player = { data: { item: { ...song, artists: [...song.artists, second, second, { name: "Guest" }, null] } } };
+  assert.deepEqual(create({ Player }).currentTrack().artistUris, ["spotify:artist:A", "spotify:artist:B"]);
 });
