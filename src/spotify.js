@@ -4,6 +4,7 @@ var PlaylistMatchSpotify = (function () {
     return {
       uri: item.uri,
       title: item.name,
+      artistUri: item.artists?.[0]?.uri,
       artists: (item.artists || []).map(artist => artist.name).filter(Boolean)
     };
   }

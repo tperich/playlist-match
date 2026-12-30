@@ -6,13 +6,13 @@ A Spicetify Custom App that recommends an existing playlist for a selected song 
 
 Open PlaylistMatch and click **Load library** to capture the current song (including paused playback) and list owned or editable playlists inside folders. Select a playlist to read all pages and preview ten distinct songs. Refresh after changing songs. Episodes, local files and unavailable rows without track identity are skipped. Repeated track URIs count once per playlist. Followed playlists without edit rights are excluded.
 
-**Try demo matching** runs the original fixture ranking offline. Live recommendations need genre profiles first. Playlist inspection is read-only. To inspect tags for the current song, open **Check Last.fm tags**, enter your own Last.fm API key and click **Look up tags**. This sends the title and first artist to Last.fm on cache misses. The key is held in component memory and sent in the API query. Avoid sharing network logs. Local storage contains title, first artist and tags. Positive entries expire after seven days and misses after one day. Expired entries are replaced on demand.
+**Try demo matching** runs the original fixture ranking offline. Live recommendations need genre profiles first. Playlist inspection is read-only.
 
-## Metadata providers
+## Keyless genre lookup
 
-src/metadata.js serializes requests per provider with a 1.1 second gap and an eight-second timeout per fetch. Concurrent lookups share work. Each provider's strongest tag gets weight 1. The engine takes the maximum weight per normalized tag. Community tags may include non-genres. Provider failures are reported separately and never cached.
+After loading the library, choose **Check track genres** or **Check artist genres** (when the first artist URI is available). Each manual cache miss sends one Spotify ID to [Wikidata](https://query.wikidata.org/). No developer account or API key is required. Track and artist evidence stay separate. Missing links and missing genres both produce empty results. A cached miss expires after one day and a hit after seven days. Network errors are not cached. Requests share a queue with a 1.1 second gap and an eight-second timeout.
 
-MusicBrainz recording search requires an identifying User-Agent. Chromium can drop it, so the adapter is available for tests and a future verified transport only. See [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API), [MDN](https://developer.mozilla.org/en-US/docs/Glossary/Forbidden_request_header) and [Last.fm](https://www.last.fm/api/show/track.getTopTags).
+The lookup uses [Spotify track ID](https://www.wikidata.org/wiki/Property:P2207) or [artist ID](https://www.wikidata.org/wiki/Property:P1902) with [genre](https://www.wikidata.org/wiki/Property:P136). MusicBrainz remains disabled pending transport verification. Keep bulk indexing off the public query service until coverage and usage limits have been evaluated.
 
 ## Requirements
 

@@ -1,0 +1,111 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+
+function loadApp(client, fetch, localStorage) {
+  const context = vm.createContext({
+    Spicetify: client, AbortController, URLSearchParams, setTimeout, clearTimeout,
+    window: {}, fetch, localStorage
+  });
+  if (process.env.PLAYLISTMATCH_BUNDLE) {
+    const bundle = fs.readFileSync(process.env.PLAYLISTMATCH_BUNDLE, "utf8");
+    vm.runInContext(bundle, context);
+    const [, modules] = context.rspackChunk.pop();
+    const exports = {};
+    modules["spicetify-routes-playlistmatch"]({}, exports, {
+      r() {}, d(target, getters) { Object.defineProperty(target, "default", { get: getters.default }); }
+    });
+    return exports.default;
+  }
+  const files = ["index.js", ...require("../manifest.json").subfiles];
+  const source = files.map(file => fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+  vm.runInContext(source.join("\n"), context);
+  return context.render;
+}
+
+test("library UI handles paused playback, nested paging, empty lists and refresh", async () => {
+  const song = { uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA", name: "Example", artists: [{ name: "Artist" }] };
+  const list = { uri: "spotify:playlist:A", name: "Nested", isOwnedBySelf: true };
+  const empty = { ...list, uri: "spotify:playlist:B", name: "Empty" };
+  const rows = Array.from({ length: 51 }, () => song);
+  rows.push(null, { ...song, uri: "spotify:track:B" });
+  const offsets = [];
+  const Player = { data: { item: song, isPaused: true } };
+  const Platform = {
+    RootlistAPI: { getContents: async () => ({ items: [{ type: "folder", items: [list, empty] }] }) },
+    PlaylistAPI: { getContents: async (uri, { offset, limit }) => {
+      offsets.push(offset);
+      const items = uri === list.uri ? rows : [];
+      return { offset, totalLength: items.length, items: items.slice(offset, offset + limit) };
+    } }
+  };
+
+  // Render function components with separate hook slots. No Spotify or browser needed.
+  const slots = new Map();
+  let active;
+  const React = {
+    Component: class {},
+    useEffect() {},
+    useState(initial) {
+      const slot = active;
+      const index = slot.index++;
+      if (!(index in slot.values)) slot.values[index] = initial;
+      return [slot.values[index], value => { slot.values[index] = value; }];
+    },
+    createElement(type, props, ...children) {
+      return { type, props, children };
+    }
+  };
+  const cache = new Map();
+  const localStorage = { getItem: key => cache.get(key), setItem: (key, value) => cache.set(key, value) };
+  const requests = [];
+  const fetch = async (url, options) => {
+    assert.match(options.headers["Api-User-Agent"], /PlaylistMatch/);
+    requests.push(new URL(url));
+    return { ok: true, json: async () => ({ results: { bindings: [{ genreLabel: { value: "doom" } }] } }) };
+  };
+  const render = loadApp({ React, Platform, Player }, fetch, localStorage);
+  function screen() {
+    const nodes = [];
+    function visit(node) {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!node) return;
+      if (typeof node.type === "function") {
+        if (!slots.has(node.type)) slots.set(node.type, []);
+        active = { values: slots.get(node.type), index: 0 };
+        return visit(node.type(node.props));
+      }
+      nodes.push(node);
+      node.children?.forEach(visit);
+    }
+    visit(render());
+    return nodes;
+  }
+  await screen().find(node => node.children?.includes("Load library")).props.onClick();
+  assert.ok(screen().includes("At refresh: Artist \u2014 Example"));
+  assert.ok(screen().includes("Check track genres"));
+  const choose = value => screen().find(node => node.type === "select").props.onChange({ target: { value } });
+  await choose(list.uri);
+  assert.deepEqual(offsets, [0, 50]);
+  assert.ok(screen().includes("2 unique Spotify songs from 53 entries"));
+  await choose(empty.uri);
+  assert.ok(screen().includes("Empty playlist"));
+  assert.equal(requests.length, 0);
+  assert.ok(screen().includes("v0.2.0"));
+  assert.ok(!screen().some(node => node.type === "input"));
+  const lookup = () => screen().find(node => node.children?.includes("Check track genres")).props.onClick();
+  await lookup();
+  assert.ok(screen().includes("Track: doom metal"));
+  await lookup();
+  assert.ok(screen().includes("Track (cached): doom metal"));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].hostname, "query.wikidata.org");
+  assert.ok(!requests[0].searchParams.get("query").includes(song.name));
+  assert.ok(!JSON.stringify([...cache]).includes(song.name));
+  Player.data = null;
+  await screen().find(node => node.children?.includes("Refresh library")).props.onClick();
+  assert.ok(screen().includes("No Spotify song selected."));
+  assert.ok(!screen().includes("Check track genres"));
+});

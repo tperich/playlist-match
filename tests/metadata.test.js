@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const metadata = require("../src/metadata");
 const engine = require("../src/engine");
-const song = { title: "One & Two", artists: ["Example"] };
+const song = { uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA", title: "One & Two", artists: ["Example"] };
 
 function setup(options = {}) {
   const entries = new Map();
@@ -10,22 +10,22 @@ function setup(options = {}) {
   return { entries, ...metadata.create(engine, storage, { sleep: async () => {}, ...options }) };
 }
 
-test("deduplicates concurrent requests and persists normalized results without the key", async () => {
+test("deduplicates concurrent requests and persists normalized results without the title", async () => {
   let calls = 0;
-  const provider = metadata.lastFm("private-key", async url => {
+  const provider = metadata.wikidata("track", async url => {
     calls++;
-    assert.equal(new URL(url).searchParams.get("track"), song.title);
-    return { toptags: { tag: [{ name: "doom", count: "80" }, { name: "rock", count: 40 }] } };
+    assert.match(new URL(url).searchParams.get("query"), /P2207 "A{22}"/);
+    return { results: { bindings: [{ genreLabel: { value: "doom" } }, { genreLabel: { value: "rock" } }] } };
   });
   let clock = 0;
   const service = setup({ now: () => clock });
   const read = () => service.lookup(song, [provider]);
   const [first, second] = await Promise.all([read(), read()]);
   assert.deepEqual(first, second);
-  assert.deepEqual(first.genres, [{ name: "doom metal", weight: 1 }, { name: "rock", weight: 0.5 }]);
-  assert.deepEqual((await read()).cached, ["lastfm"]);
+  assert.deepEqual(first.genres, [{ name: "doom metal", weight: 1 }, { name: "rock", weight: 1 }]);
+  assert.deepEqual((await read()).cached, ["wikidata-track"]);
   assert.equal(calls, 1);
-  assert.equal(JSON.stringify([...service.entries]).includes("private-key"), false);
+  assert.equal(JSON.stringify([...service.entries]).includes("One & Two"), false);
   clock += 8 * 86400000;
   await read();
   assert.equal(calls, 2);
@@ -41,38 +41,50 @@ test("selects exact recording and merges aliases by maximum relative weight", as
       { title: song.title, "artist-credit": credit, tags: [{ name: "doom", count: 2 }] }
     ] };
   });
-  const fm = metadata.lastFm("key", async () => ({ toptags: { tag: [
+  const other = { id: "fixture", lookup: async () => [
     { name: "rock", count: 30 }, { name: "doom metal", count: 10 }
-  ] } }));
-  const result = await setup().lookup(song, [mb, fm]);
+  ] };
+  const result = await setup().lookup(song, [mb, other]);
   assert.deepEqual(result.genres, [{ name: "doom metal", weight: 1 }, { name: "rock", weight: 1 }]);
 });
 
 test("queues subsequent requests after errors and caches empty results", async () => {
   const events = [];
   const service = setup({ sleep: async ms => events.push(ms) });
-  const provider = metadata.lastFm("key", async () => {
+  const provider = metadata.wikidata("track", async () => {
     events.push("read");
-    return events.length === 1 ? { error: 29 } : { toptags: { tag: [] } };
+    return events.length === 1 ? { error: "busy" } : { results: { bindings: [] } };
   });
   const read = () => service.lookup(song, [provider]);
-  assert.deepEqual((await read()).failed, ["lastfm"]);
+  assert.deepEqual((await read()).failed, ["wikidata-track"]);
   assert.deepEqual((await read()).genres, []);
-  assert.deepEqual((await read()).cached, ["lastfm"]);
+  assert.deepEqual((await read()).cached, ["wikidata-track"]);
   assert.deepEqual(events, ["read", 1100, "read", 1100]);
 });
 
 test("aborts a stalled request and preserves other provider results", async () => {
-  const slow = metadata.lastFm("key", (_, { signal }) => new Promise((resolve, reject) => {
+  const slow = metadata.wikidata("track", (_, { signal }) => new Promise((resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason));
   }));
   const good = { id: "fixture", lookup: async () => [{ name: "rock", count: 1 }] };
   const result = await setup({ timeout: 10 }).lookup(song, [slow, good]);
-  assert.deepEqual(result.failed, ["lastfm"]);
+  assert.deepEqual(result.failed, ["wikidata-track"]);
   assert.deepEqual(result.genres, [{ name: "rock", weight: 1 }]);
 });
 
 test("skips missing artist without contacting a provider", async () => {
   const result = await setup().lookup({ title: "Unknown", artists: [] }, [{ lookup: assert.fail }]);
   assert.deepEqual(result, { genres: [], failed: [], cached: [] });
+});
+
+test("artist evidence uses a separate ID and rejects unsafe queries before dispatch", async () => {
+  const service = setup();
+  const provider = metadata.wikidata("artist", async url => {
+    assert.match(new URL(url).searchParams.get("query"), /P1902 "B{22}"/);
+    return { results: { bindings: [{ genreLabel: { value: "rock" } }] } };
+  });
+  const invalid = await service.lookup({ ...song, artistUri: 'spotify:artist:bad"' }, [provider]);
+  assert.deepEqual(invalid.failed, ["wikidata-artist"]);
+  const valid = await service.lookup({ ...song, artistUri: "spotify:artist:" + "B".repeat(22) }, [provider]);
+  assert.deepEqual(valid.genres, [{ name: "rock", weight: 1 }]);
 });
