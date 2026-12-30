@@ -8,6 +8,7 @@
     "src/spotify.js",
     "src/metadata.js",
     "src/profiles.js",
+    "src/storage.js",
     "src/library.js",
     "src/app.js"
   ]

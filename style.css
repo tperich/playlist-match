@@ -83,3 +83,6 @@
 @media (prefers-reduced-motion:reduce) { .pm-spinner { animation:none; border-right-color:currentColor; } }
 .pm-choice label { min-width:0; }
 .pm-count { flex:none; white-space:nowrap; font-size:12px; font-variant-numeric:tabular-nums; color:var(--spice-subtext,#aaa); }
+
+.pm-all { display:flex; align-items:center; gap:10px; padding:12px 0 6px; font-weight:700; cursor:pointer; color:var(--spice-text,#fff); }
+.pm-all input { width:16px; height:16px; accent-color:#1ed760; }

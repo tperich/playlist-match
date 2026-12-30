@@ -10,6 +10,11 @@ var PlaylistMatchSpotify = (function () {
   }
 
   function create(client) {
+    function accountId() {
+      const namespace = client?.Platform?.LocalStorageAPI?.namespace;
+      return typeof namespace === "string" && namespace.trim() ? namespace : null;
+    }
+
     function currentTrack() {
       if (!client?.Player) throw new Error("Spicetify Player is unavailable. Try refreshing.");
       return track(client.Player.data?.item);
@@ -78,7 +83,7 @@ var PlaylistMatchSpotify = (function () {
       client.Platform.History.push("/playlist/" + uri.split(":")[2]);
     }
 
-    return { currentTrack, playlists, playlistSize, tracks, watchTrack, openPlaylist };
+    return { accountId, currentTrack, playlists, playlistSize, tracks, watchTrack, openPlaylist };
   }
   return { create };
 })();

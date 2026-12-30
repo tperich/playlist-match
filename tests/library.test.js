@@ -4,10 +4,34 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
 
-function loadApp(client, fetch, localStorage) {
+// Keep a simulated IndexedDB across app mounts and complete transactions asynchronously.
+function database() {
+  const data = new Map();
+  let databaseFull = false;
+  const db = {
+    close() {},
+    transaction(storeName, mode) {
+      if (mode === "readwrite" && databaseFull) throw Error("Quota exceeded");
+      const tx = { objectStore: () => ({
+        get: key => ({ result: structuredClone(data.get(key)) }),
+        put: (value, key) => data.set(key, structuredClone(value)),
+        delete: key => data.delete(key)
+      }) };
+      queueMicrotask(() => tx.oncomplete());
+      return tx;
+    }
+  };
+  return { setFull(value) { databaseFull = value; }, open() {
+    const request = { result: db };
+    queueMicrotask(() => request.onsuccess());
+    return request;
+  } };
+}
+
+function loadApp(client, fetch, localStorage, indexedDB) {
   const context = vm.createContext({
     Spicetify: client, AbortController, URLSearchParams, setTimeout, clearTimeout,
-    window: {}, fetch, localStorage
+    window: {}, fetch, localStorage, indexedDB, Map
   });
   if (process.env.PLAYLISTMATCH_BUNDLE) {
     const bundle = fs.readFileSync(process.env.PLAYLISTMATCH_BUNDLE, "utf8");
@@ -38,6 +62,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
     data: { item: song, isPaused: true } };
   let destination;
   const Platform = {
+    LocalStorageAPI: { namespace: "account-A" },
     History: { push(path) { destination = path; } },
     RootlistAPI: { getContents: async () => ({ items: [{ type: "folder", items: [list, empty] }] }) },
     PlaylistAPI: { getContents: async (uri, { offset, limit }) => {
@@ -76,7 +101,14 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
     if (requests.length === 2) return { ok: true, json: async () => ({ results: { bindings: [] } }) };
     return { ok: true, json: async () => ({ results: { bindings: [{ genreLabel: { value: "doom" } }] } }) };
   };
-  const render = loadApp({ React, Platform, Player }, fetch, localStorage);
+  const db = database();
+  let render;
+  async function restart() {
+    slots.clear();
+    render = loadApp({ React, Platform, Player }, fetch, localStorage, db);
+    screen();
+    await new Promise(resolve => setImmediate(resolve));
+  }
   function screen() {
     const nodes = [];
     function visit(node) {
@@ -93,8 +125,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
     visit(render());
     return nodes;
   }
-  screen();
-  await new Promise(resolve => setImmediate(resolve));
+  await restart();
   assert.ok(screen().includes("Artist \u2014 Example"));
   assert.ok(screen().includes("Find a playlist"));
   assert.ok(!screen().some(node => node.type === "details" && node.props?.open));
@@ -103,6 +134,18 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   const toggle = uri => screen().find(node => node.props?.value === uri).props.onChange();
   assert.ok(screen().includes("1 song"));
   assert.ok(screen().includes("0 songs"));
+  const all = () => screen().find(node => node.props?.type === "checkbox" && !node.props.value).props;
+  const filter = query => screen().find(node => node.props?.type === "search").props.onChange({ target: { value: query } });
+  filter("Doom");
+  all().onChange();
+  assert.ok(all().checked);
+  filter("");
+  assert.ok(screen().find(node => node.props?.value === empty.uri).props.checked);
+  toggle(list.uri);
+  assert.ok(!all().checked);
+  all().onChange();
+  all().onChange();
+  assert.ok(screen().includes("0 selected across all filters"));
   await choose(list.uri);
   assert.deepEqual(offsets, [0, 50]);
   assert.ok(screen().includes("53 songs"));
@@ -110,7 +153,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));
   assert.equal(requests.length, 0);
-  assert.ok(screen().includes("v0.5.0"));
+  assert.ok(screen().includes("v0.6.0"));
   assert.ok(!screen().some(node => node.props?.type === "password"));
   const lookup = () => screen().find(node => node.children?.includes("Find a playlist")).props.onClick();
   await lookup();
@@ -159,6 +202,37 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.ok(screen().includes("1 of 1 songs with genres, 0 missing, 0 failed."));
   assert.ok(screen().includes("0 of 0 songs with genres, 0 missing, 0 failed."));
   assert.equal(requests.length, 4);
+  const reads = offsets.length;
+  await restart();
+  assert.ok(screen().includes("Matching songs in 2 analyzed playlists"));
+  assert.ok(all().checked);
+  assert.equal(offsets.length, reads);
+  assert.equal(requests.length, 4);
+  toggle(empty.uri);
+  const canceled = analyze();
+  screen().find(node => node.children?.includes("Cancel analysis")).props.onClick();
+  await canceled;
+  await restart();
+  assert.ok(all().checked);
+  db.setFull(true);
+  toggle(empty.uri);
+  await analyze();
+  assert.ok(screen().includes("Matching songs in 1 analyzed playlist"));
+  assert.ok(screen().some(node => typeof node === "string" && node.startsWith("Could not save this comparison")));
+  db.setFull(false);
+  await restart();
+  assert.ok(all().checked);
+  Platform.LocalStorageAPI.namespace = "account-B";
+  await restart();
+  assert.ok(!all().checked);
+  assert.ok(!screen().includes("Matching songs in 2 analyzed playlists"));
+  Platform.LocalStorageAPI.namespace = "account-A";
+  await restart();
+  assert.ok(all().checked);
+  await screen().find(node => node.children?.includes("Clear profiles and match names")).props.onClick();
+  await restart();
+  assert.ok(!all().checked);
+  assert.ok(!screen().includes("Matching songs in 2 analyzed playlists"));
   Player.data = null;
   changed();
   assert.ok(screen().includes("Play a song in Spotify to find a playlist."));

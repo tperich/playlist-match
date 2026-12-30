@@ -156,7 +156,10 @@ var PlaylistMatchLibrary = (function () {
     const [state, set] = React.useState({ loading: true });
     const [song, setSong] = React.useState(null);
     const current = React.useRef(null);
-    const [profiles, setProfiles] = React.useState(new Map());
+    const [snapshot, setSnapshot] = React.useState({ profiles: new Map() });
+    const { profiles, savedAt } = snapshot;
+    const [saving, setSaving] = React.useState(false);
+    const [storageWarning, setStorageWarning] = React.useState("");
     const [progress, setProgress] = React.useState(null);
     const [notice, setNotice] = React.useState("");
     const analysis = React.useRef(null);
@@ -174,6 +177,26 @@ var PlaylistMatchLibrary = (function () {
       setNotice("");
     }
 
+    function toggleAll() {
+      setSelected(selected.size === state.playlists.length ? new Set() : new Set(state.playlists.map(p => p.uri)));
+      setNotice("");
+    }
+
+    async function clearProfiles() {
+      setSaving(true);
+      try {
+        if (state.account) await PlaylistMatchStorage.clear(state.account);
+        setSnapshot({ profiles: new Map() });
+        setSelected(new Set());
+        setNotice("");
+        setStorageWarning("");
+      } catch {
+        setStorageWarning("Could not delete saved profiles. Please retry.");
+      } finally {
+        setSaving(false);
+      }
+    }
+
     async function analyze() {
       const choices = state.playlists.filter(p => selected.has(p.uri));
       if (!choices.length || analysis.current) return;
@@ -186,7 +209,16 @@ var PlaylistMatchLibrary = (function () {
           choices, PlaylistMatchSpotify.create(Spicetify), metadata, job.signal, setProgress
         );
         if (!job.signal.aborted) {
-          setProfiles(updated);
+          setSaving(true);
+          let timestamp;
+          try {
+            timestamp = await PlaylistMatchStorage.save(state.account, updated);
+            setStorageWarning("");
+          } catch {
+            setStorageWarning("Could not save this comparison. It is available only on this page. Any previous saved set remains on disk.");
+          }
+          if (job.signal.aborted) return;
+          setSnapshot({ profiles: updated, savedAt: timestamp });
           set({ ...state, contents: null, playlist: null });
           setRevision(revision + 1);
           setNotice("Analysis complete. Click Find a playlist to compare the selected playlists.");
@@ -194,6 +226,7 @@ var PlaylistMatchLibrary = (function () {
       } catch (error) {
         setNotice(job.signal.aborted ? "Analysis canceled. Completed lookups remain cached." : error.message);
       } finally {
+        setSaving(false);
         setProgress(null);
         analysis.current = null;
       }
@@ -222,11 +255,22 @@ var PlaylistMatchLibrary = (function () {
           if (!request.signal.aborted) setCounts(previous => new Map(previous).set(playlist.uri, next.contents.total));
         } else {
           setSong(spotify.currentTrack());
+          next.account = spotify.accountId();
           next.playlists = await spotify.playlists();
+          if (request.signal.aborted) return;
+          let restored = { profiles: new Map() };
+          let warning = "";
+          try {
+            restored = await PlaylistMatchStorage.load(next.account, next.playlists);
+          } catch {
+            warning = "Local profiles unavailable. Check Spotify account and device storage.";
+          }
           if (!request.signal.aborted) {
-            setProfiles(new Map());
+            setSnapshot(restored);
+            setStorageWarning(warning);
+            setRevision(value => value + 1);
             setCounts(new Map());
-            setSelected(new Set());
+            setSelected(new Set(restored.profiles.keys()));
             setQuery("");
           }
         }
@@ -239,7 +283,7 @@ var PlaylistMatchLibrary = (function () {
     const { playlists, contents, loading, error } = state;
     return h("section", { className: "pm-library" },
       h("h2", null, h("span", { className: "pm-disc", "aria-hidden": true }), "PlaylistMatch",
-        h("small", { className: "pm-muted" }, "v0.5.0")),
+        h("small", { className: "pm-muted" }, "v0.6.0")),
       h("h3", null, "Find a home for your music"),
       loading && h("p", { role: "status" }, state.playlist ? "Reading playlist..." : "Reading library..."),
       error && h("div", { role: "alert" }, error,
@@ -249,34 +293,44 @@ var PlaylistMatchLibrary = (function () {
       !song && !loading && !error && h("p", null, "Play a song in Spotify to find a playlist."),
       playlists?.length === 0 && h("p", null, "No owned or editable playlists found."),
       song && playlists?.length > 0 && h(Finder, { key: song.uri + ":" + revision + ":" + profiles.size, song, playlists, profiles }),
+      savedAt && h("p", { className: "pm-muted" }, "Saved locally " + new Date(savedAt).toLocaleString() + ". Reanalyze after playlist edits."),
+      storageWarning && h("p", { role: "alert" }, storageWarning),
       h("details", { className: "pm-tools pm-analysis" },
         h("summary", null, "Analyze playlists"),
         h("p", null, "Select playlists, then analyze to replace the comparison set. The current song is excluded from its own score."),
         playlists && h("p", { className: "pm-muted" }, playlists.length + " owned or editable playlists"),
-        h("button", { className: "pm-button", disabled: loading || !!progress, onClick: () => read() }, "Refresh library"),
+        h("button", { className: "pm-button", disabled: loading || !!progress || saving, onClick: () => read() }, "Refresh library"),
         playlists?.length > 0 && h("div", null,
           h("input", {
             type: "search", className: "pm-select", placeholder: "Filter playlists",
             "aria-label": "Filter playlists", value: query, onChange: event => setQuery(event.target.value)
           }),
+          h("label", { className: "pm-all" },
+            h("input", {
+              type: "checkbox", checked: selected.size === playlists.length,
+              ref: node => { if (node) node.indeterminate = selected.size > 0 && selected.size < playlists.length; },
+              disabled: loading || !!progress || saving, onChange: toggleAll
+            }), "All playlists"
+          ),
           h("p", { role: "status" }, selected.size + " selected across all filters"),
           h("div", { className: "pm-picker", ref: picker },
             playlists.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase())).map(p =>
               h("div", { key: p.uri, className: "pm-choice", "data-playlist": p.count == null ? p.uri : undefined, "aria-busy": !!progress?.active.includes(p.uri) },
                 h("label", null,
                   h("input", { type: "checkbox", value: p.uri, checked: selected.has(p.uri),
-                    disabled: !!progress || loading, onChange: () => toggle(p.uri) }), rowStatus(p, progress), p.name),
+                    disabled: !!progress || loading || saving, onChange: () => toggle(p.uri) }), rowStatus(p, progress), p.name),
                 h("span", { className: "pm-count", title: "Playlist size before filtering or removing duplicates" }, countLabel(counts.get(p.uri) ?? p.count)),
-                h("button", { className: "pm-preview", disabled: loading || !!progress,
+                h("button", { className: "pm-preview", disabled: loading || !!progress || saving,
                   "aria-label": "Preview " + p.name, onClick: () => read(p) }, "Preview")
               ))
           )
         ),
-        h("p", { className: "pm-muted" }, "On a cache miss, analysis sends each Spotify track ID to Wikidata and the first artist ID if needed. Allow several minutes per 100 songs. Profiles last until refresh or leaving this page."),
-        playlists?.length > 0 && !progress && h("button", {
+        h("p", { className: "pm-muted" }, "On a cache miss, analysis sends each Spotify track ID to Wikidata and the first artist ID if needed. Allow several minutes per 100 songs. The last completed comparison is saved locally for this Spotify account."),
+        playlists?.length > 0 && !progress && !saving && h("button", {
           className: "pm-button", disabled: loading || !selected.size, onClick: analyze
         }, selected.size === 1 ? "Analyze playlist" : "Analyze " + selected.size + " playlists"),
-        progress && h("div", null,
+        saving && h("p", { role: "status" }, "Updating local profiles..."),
+        progress && !saving && h("div", null,
           h("p", { role: "status" }, progress.reading !== undefined
             ? "Reading " + progress.reading + " (" + (progress.done + 1) + " of " + progress.total + ")"
             : progress.done + " / " + progress.total + " unique songs checked, " + progress.hits + " cached lookups"),
@@ -285,10 +339,8 @@ var PlaylistMatchLibrary = (function () {
         ),
         notice && h("p", { role: "status" }, notice),
         profiles.size > 0 && h("div", null,
-          h("button", { className: "pm-open", disabled: !!progress, onClick: () => {
-            setProfiles(new Map());
-            setNotice("");
-          } }, "Clear profiles and match names"),
+          h("button", { className: "pm-open", disabled: loading || !!progress || saving,
+            onClick: clearProfiles }, "Clear profiles and match names"),
           playlists.filter(p => profiles.has(p.uri)).map(p => {
             const rows = profiles.get(p.uri);
             const summary = PlaylistMatchEngine.playlistProfile(rows, song?.uri);
