@@ -59,3 +59,11 @@
 .pm-tools { margin-top:18px; color:var(--spice-subtext,#aaa); font-size:13px; }
 .pm-tools summary { cursor:pointer; padding:6px 0; }
 .pm-tools[open] summary { margin-bottom:12px; }
+
+.pm-analysis { border-top:1px solid #ffffff20; padding-top:12px; }
+.pm-analysis summary { color:var(--spice-text,#fff); font-weight:600; }
+.pm-analysis p { margin:8px 0; line-height:1.45; }
+.pm-analysis progress { display:block; width:100%; accent-color:#1ed760; margin-bottom:10px; }
+.pm-analysis .pm-open { margin-top:14px; }
+.pm-profile { margin-top:12px; padding:12px; border:1px solid #ffffff26; border-radius:10px; }
+.pm-profile strong { color:var(--spice-text,#fff); }

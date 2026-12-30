@@ -30,7 +30,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   const list = { uri: "spotify:playlist:A", name: "Doom Metal", isOwnedBySelf: true };
   const empty = { ...list, uri: "spotify:playlist:B", name: "Empty" };
   const rows = Array.from({ length: 51 }, () => song);
-  rows.push(null, { ...song, uri: "spotify:track:B" });
+  rows.push(null, { ...song, uri: "spotify:track:DDDDDDDDDDDDDDDDDDDDDD" });
   const offsets = [];
   let changed;
   const Player = {
@@ -105,7 +105,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));
   assert.equal(requests.length, 0);
-  assert.ok(screen().includes("v0.3.0"));
+  assert.ok(screen().includes("v0.4.0"));
   assert.ok(!screen().some(node => node.type === "input"));
   const lookup = () => screen().find(node => node.children?.includes("Find a playlist")).props.onClick();
   await lookup();
@@ -131,6 +131,16 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.match(requests[1].searchParams.get("query"), /P2207/);
   assert.match(requests[2].searchParams.get("query"), /P1902/);
   assert.ok(screen().includes("Artist (artist): doom metal"));
+  await choose(list.uri);
+  assert.equal(requests.length, 3);
+  const analyze = () => screen().find(node => node.children?.includes("Analyze playlist")).props.onClick();
+  await analyze();
+  assert.equal(requests.length, 4);
+  assert.ok(screen().includes("Matching songs in 1 analyzed playlist"));
+  await lookup();
+  assert.ok(screen().includes("Genre similarity based on songs"));
+  assert.ok(screen().includes("2 of 2 songs with genres (2 track, 0 artist fallback) \u00b7 Limited evidence"));
+  assert.equal(requests.length, 4);
   Player.data = null;
   changed();
   assert.ok(screen().includes("Play a song in Spotify to find a playlist."));

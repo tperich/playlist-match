@@ -1,10 +1,10 @@
 {
   "name": "playlistmatch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "A local, deterministic playlist matcher for Spicetify.",
   "scripts": {
     "test": "node --test",
-    "check": "node --check index.js && node --check src/engine.js && node --check src/demo-data.js && node --check src/spotify.js && node --check src/metadata.js && node --check src/library.js && node --check src/app.js"
+    "check": "node --check index.js && node --check src/engine.js && node --check src/demo-data.js && node --check src/spotify.js && node --check src/metadata.js && node --check src/profiles.js && node --check src/library.js && node --check src/app.js"
   }
 }

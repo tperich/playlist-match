@@ -4,11 +4,15 @@ A Spicetify Custom App that recommends an existing playlist for a selected song 
 
 ## Find a playlist
 
-Opening PlaylistMatch loads owned or editable playlists and follows the current song, including paused playback. Click **Find a playlist** to compare song genres with your playlist names. If the track has no usable genres or the lookup fails, the first artist supplies fallback genres when available. A rate limit stops the search. Changing songs clears the result without making external requests.
+Opening PlaylistMatch loads owned or editable playlists and follows the current song. Start with a small playlist under **Analyze playlists**. Selecting it reads tracks locally. Click **Analyze playlist** to look up genres. Repeat for each playlist you want to compare, then click **Find a playlist**. The top five positive matches show shared genres and coverage. **Open playlist** navigates without editing.
 
-Up to five matches show weighted Jaccard similarity against genre terms in the title. A playlist named Stoner Metal can match a stoner rock tag through an alias. Arbitrary names need future track profiles. **Open playlist** opens the Spotify destination. All actions are read-only.
+Before analysis, matching uses playlist names. After analysis it compares only the analyzed playlists and ignores titles. Use **Clear profiles and match names** to switch back. Profiles stay in memory until refresh or unmount. Refresh and reanalyze after playlist edits. **Try demo matching** runs offline fixtures.
 
-Expand **Library tools** to refresh or inspect the first ten distinct songs after pagination. **Try demo matching** runs the original fixtures offline.
+## What analysis does
+
+Each distinct track URI counts once. On a cache miss Wikidata receives a Spotify track ID and, if necessary, the first artist ID. No playlist name or playlist ID is sent. A cold 100-song scan can require 200 serial lookups. Cancel stops after the current lookup. A rate limit or three consecutive failed songs stops further work. Retry reuses completed cache entries. A canceled run never replaces a completed profile.
+
+Each tagged track splits one vote across its normalized genres in proportion to their weights. Artist fallback splits half a vote. Divide accumulated votes by total contributed weight. Exclude the selected URI before scoring and report existing membership. Missing and failed lookups contribute no votes. A profile without usable evidence receives no recommendation. Fewer than three contributing songs trigger a limited evidence label. A high score can still have low coverage.
 
 ## Keyless genre lookup
 
@@ -51,7 +55,7 @@ npm run check
 
 The UI calls src/spotify.js for a snapshot of [Player.data](https://spicetify.app/docs/development/api-wrapper/methods/player) and [internal Platform APIs](https://spicetify.app/docs/development/api-wrapper/methods/platform). Checked against local Spotify 1.2.92.148 with Spicetify 2.46.7. RootlistAPI.getContents() returns a folder tree. PlaylistAPI.getContents(uri, { offset, limit }) returns items and totalLength. Advance by raw rows including skipped entries. Internal contracts can change. In Spotify, verify a nested playlist with over 50 entries, an empty playlist, and refresh during paused playback before relying on a new client version.
 
-Build weighted profiles from distinct tracks and explain coverage gaps before ranking. Keep all comparisons manual and the engine independent of Spotify. No backend or inference service is required.
+Keep all comparisons manual and the engine independent of Spotify. No backend or inference service is required.
 
 ## Matching notes
 

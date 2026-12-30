@@ -1,0 +1,95 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const engine = require("../src/engine");
+const metadata = require("../src/metadata");
+const profiles = require("../src/profiles");
+
+const song = { uri: "spotify:track:" + "A".repeat(22), artistUri: "spotify:artist:" + "B".repeat(22) };
+const other = { ...song, uri: "spotify:track:" + "C".repeat(22) };
+const rock = [{ name: "rock", weight: 1 }];
+const track = { source: "track", genres: rock };
+const jazz = { source: "artist", genres: [{ name: "jazz", weight: 1 }] };
+const signal = new AbortController().signal;
+
+test("ranks songs independently of titles, skipping the current song and missing data", () => {
+  const lists = [{ uri: "a", name: "Road trip" }, { uri: "b", name: "Rock" }];
+  const rows = new Map([[song.uri, track], ["1", track], ["2", jazz], ["3", { genres: [] }], ["4", { failed: true }]]);
+  const saved = new Map([["a", rows], ["b", new Map([[song.uri, track], ["5", jazz]])]]);
+  const results = engine.matchContents(rock, lists, saved, song.uri);
+  assert.equal(results.length, 1);
+  const [best] = results;
+  assert.equal(best.name, "Road trip");
+  assert.equal(best.present, true);
+  assert.deepEqual(best.genres, [{ name: "rock", weight: 2 / 3 }, { name: "jazz", weight: 1 / 3 }]);
+  assert.deepEqual([best.total, best.covered, best.tracks, best.artists, best.missing, best.failed], [4, 2, 1, 1, 1, 1]);
+  assert.equal(engine.playlistProfile(rows, "new").covered, 3);
+  assert.equal(engine.playlistProfile(new Map(), song.uri).genres.length, 0);
+});
+
+test("shares cached first artist across distinct songs and reuses track misses on repeat", async () => {
+  const cache = new Map();
+  const service = metadata.create(engine, { getItem: key => cache.get(key), setItem: (k,v) => cache.set(k,v) }, { sleep: async () => {} });
+  let calls = 0;
+  const fake = { lookup: (item, [provider]) => service.lookup(item, [{ ...provider, lookup: async () => {
+    calls++;
+    return provider.id === "wikidata-artist" ? [{ name: "rock", count: 1 }] : [];
+  } }]) };
+  const events = [];
+  const read = () => profiles.analyze([song, song, other], fake, signal, info => events.push(info));
+  const first = await read();
+  assert.equal(first.size, 2);
+  assert.equal(calls, 3);
+  assert.equal(events[1].hits, 1);
+  assert.deepEqual(await read(), first);
+  assert.equal(events.at(-1).hits, 4);
+  assert.equal(calls, 3);
+});
+
+test("cancel during track lookup prevents fallback and the next song", async () => {
+  const job = new AbortController();
+  let calls = 0;
+  const fake = { lookup: async () => {
+    calls++;
+    job.abort();
+    return { genres: [], cached: [], failed: [] };
+  } };
+  await assert.rejects(profiles.analyze([song, other], fake, job.signal, assert.fail), { name: "AbortError" });
+  assert.equal(calls, 1);
+});
+
+test("stop on a rate limit instead of queueing more lookups", async () => {
+  const fake = { lookup: async () => ({ reason: "HTTP 429", genres: [], failed: ["wikidata-track"], cached: [] }) };
+  await assert.rejects(profiles.analyze([song, other], fake, signal, assert.fail), /rate limit/);
+});
+
+test("unavailable track metadata and missing artist tags remain a failed lookup", async () => {
+  const fake = { lookup: async (_, [provider]) => ({
+    genres: [], cached: [], failed: provider.id.endsWith("track") ? [provider.id] : []
+  }) };
+  const rows = await profiles.analyze([song], fake, signal, () => {});
+  assert.equal(engine.playlistProfile(rows).failed, 1);
+});
+
+test("stops a longer scan after three consecutive failed songs", async () => {
+  const fake = { lookup: async () => ({ failed: ["wikidata-track"], genres: [], cached: [] }) };
+  const tracks = [1,2,3,4].map(uri => ({ uri }));
+  await assert.rejects(profiles.analyze(tracks, fake, signal, () => {}), /Three consecutive/);
+});
+
+test("splits one song's influence among its tags and rejects self-only matches", () => {
+  const rows = new Map([["a", { source: "track", genres: [...rock, ...jazz.genres] }], ["b", track]]);
+  assert.deepEqual(engine.playlistProfile(rows).genres.map(tag => tag.weight), [0.75, 0.25]);
+  assert.deepEqual(engine.matchContents(rock, [{ uri: "a" }], new Map([["a", new Map([[song.uri, track]])]]), song.uri), []);
+});
+
+test("retains separate track and artist evidence for skipped songs", async () => {
+  const fake = { lookup: async (_, [provider]) => ({
+    genres: [], cached: [], failed: [],
+    reason: provider.id === "wikidata-track" ? "unlinked" : "untagged"
+  }) };
+  const rows = await profiles.analyze([song, { ...other, artistUri: null }], fake, signal, () => {});
+  assert.equal(rows.get(song.uri).trackReason, "unlinked");
+  assert.equal(rows.get(song.uri).artistReason, "untagged");
+  assert.equal(rows.get(other.uri).artistReason, undefined);
+  assert.equal(engine.playlistProfile(rows).missing, 2);
+});
