@@ -25,12 +25,23 @@ var PlaylistMatchSpotify = (function () {
           if (item?.type === "folder") visit(item);
           else if (/^spotify:playlist:[a-zA-Z0-9]+$/.test(item?.uri) &&
                    (item.isOwnedBySelf || item.canAdd || item.canAddTo || item.canEditItems)) {
-            found.set(item.uri, { uri: item.uri, name: item.name || item.uri });
+            const playlist = { uri: item.uri, name: item.name || item.uri };
+            if (Number.isSafeInteger(item.trackCount) && item.trackCount >= 0) playlist.count = item.trackCount;
+            found.set(item.uri, playlist);
           }
         }
       }
       visit(await root.getContents());
       return [...found.values()];
+    }
+
+    async function playlistSize(uri) {
+      // Rootlist omits counts on some clients. Request just one row for the total.
+      const page = await client.Platform.PlaylistAPI.getContents(uri, { offset: 0, limit: 1 });
+      if (!Number.isSafeInteger(page?.totalLength) || page.totalLength < 0) {
+        throw Error("Spotify did not supply a playlist size.");
+      }
+      return page.totalLength;
     }
 
     async function tracks(uri, signal) {
@@ -67,7 +78,7 @@ var PlaylistMatchSpotify = (function () {
       client.Platform.History.push("/playlist/" + uri.split(":")[2]);
     }
 
-    return { currentTrack, playlists, tracks, watchTrack, openPlaylist };
+    return { currentTrack, playlists, playlistSize, tracks, watchTrack, openPlaylist };
   }
   return { create };
 })();

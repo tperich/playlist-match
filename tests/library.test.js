@@ -27,8 +27,8 @@ function loadApp(client, fetch, localStorage) {
 
 test("library UI handles paused playback, nested paging, empty lists and refresh", async () => {
   const song = { uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA", name: "Example", artists: [{ name: "Artist", uri: "spotify:artist:BBBBBBBBBBBBBBBBBBBBBB" }] };
-  const list = { uri: "spotify:playlist:A", name: "Doom Metal", isOwnedBySelf: true };
-  const empty = { ...list, uri: "spotify:playlist:B", name: "Empty" };
+  const list = { uri: "spotify:playlist:A", name: "Doom Metal", trackCount: 1, isOwnedBySelf: true };
+  const empty = { ...list, uri: "spotify:playlist:B", name: "Empty", trackCount: 0 };
   const rows = Array.from({ length: 51 }, () => song);
   rows.push(null, { ...song, uri: "spotify:track:DDDDDDDDDDDDDDDDDDDDDD" });
   const offsets = [];
@@ -61,7 +61,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
       const slot = active;
       const index = slot.index++;
       if (!(index in slot.values)) slot.values[index] = initial;
-      return [slot.values[index], value => { slot.values[index] = value; }];
+      return [slot.values[index], value => { slot.values[index] = typeof value === "function" ? value(slot.values[index]) : value; }];
     },
     createElement(type, props, ...children) {
       return { type, props, children };
@@ -101,8 +101,11 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   const choose = uri => screen().find(node => node.props?.["aria-label"] === "Preview " +
     (uri === list.uri ? list.name : empty.name)).props.onClick();
   const toggle = uri => screen().find(node => node.props?.value === uri).props.onChange();
+  assert.ok(screen().includes("1 song"));
+  assert.ok(screen().includes("0 songs"));
   await choose(list.uri);
   assert.deepEqual(offsets, [0, 50]);
+  assert.ok(screen().includes("53 songs"));
   assert.ok(screen().includes("2 unique Spotify songs from 53 entries"));
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));

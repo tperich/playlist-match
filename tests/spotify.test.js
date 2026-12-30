@@ -57,3 +57,13 @@ test("reports missing APIs and propagates failed reads", async () => {
   await assert.rejects(create({}).playlists(), /RootlistAPI/);
   await assert.rejects(reader(async () => { throw Error("offline"); }).tracks(uri), /offline/);
 });
+
+test("reads playlist size with a single small Spotify page and rejects unknown totals", async () => {
+  const adapter = reader(async (id, options) => {
+    assert.equal(id, uri);
+    assert.deepEqual(options, { offset: 0, limit: 1 });
+    return { totalLength: 314 };
+  });
+  assert.equal(await adapter.playlistSize(uri), 314);
+  await assert.rejects(reader(async () => ({ totalLength: -1 })).playlistSize(uri), /playlist size/);
+});

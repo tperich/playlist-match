@@ -105,6 +105,53 @@ var PlaylistMatchLibrary = (function () {
     return null;
   }
 
+  function countLabel(count) {
+    if (count == null) return "\u2014";
+    return count.toLocaleString() + (count === 1 ? " song" : " songs");
+  }
+
+  function usePlaylistCounts(playlists, query) {
+    const picker = React.useRef(null);
+    const [counts, setCounts] = React.useState(new Map());
+    React.useEffect(() => {
+      const root = picker.current;
+      if (!root || !playlists || typeof IntersectionObserver === "undefined") return;
+      const spotify = PlaylistMatchSpotify.create(Spicetify);
+      const visible = new Set();
+      let stopped = false;
+      let running = 0;
+      function pump() {
+        while (!stopped && running < 2 && visible.size) {
+          const row = visible.values().next().value;
+          visible.delete(row);
+          observer.unobserve(row);
+          const uri = row.dataset.playlist;
+          running++;
+          spotify.playlistSize(uri).catch(() => null).then(count => {
+            if (!stopped) setCounts(previous => previous.has(uri) ? previous : new Map(previous).set(uri, count));
+            running--;
+            pump();
+          });
+        }
+      }
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        }
+        pump();
+      }, { root });
+      for (const row of root.querySelectorAll("[data-playlist]")) {
+        if (!counts.has(row.dataset.playlist)) observer.observe(row);
+      }
+      return () => {
+        stopped = true;
+        observer.disconnect();
+      };
+    }, [playlists, query]);
+    return { picker, counts, setCounts };
+  }
+
   return function Library() {
     const [state, set] = React.useState({ loading: true });
     const [song, setSong] = React.useState(null);
@@ -116,6 +163,8 @@ var PlaylistMatchLibrary = (function () {
     const [selected, setSelected] = React.useState(new Set());
     const [query, setQuery] = React.useState("");
     const [revision, setRevision] = React.useState(0);
+
+    const { picker, counts, setCounts } = usePlaylistCounts(state.playlists, query);
 
     function toggle(uri) {
       const next = new Set(selected);
@@ -170,11 +219,13 @@ var PlaylistMatchLibrary = (function () {
         const spotify = PlaylistMatchSpotify.create(Spicetify);
         if (playlist) {
           next.contents = await spotify.tracks(playlist.uri, request.signal);
+          if (!request.signal.aborted) setCounts(previous => new Map(previous).set(playlist.uri, next.contents.total));
         } else {
           setSong(spotify.currentTrack());
           next.playlists = await spotify.playlists();
           if (!request.signal.aborted) {
             setProfiles(new Map());
+            setCounts(new Map());
             setSelected(new Set());
             setQuery("");
           }
@@ -209,12 +260,13 @@ var PlaylistMatchLibrary = (function () {
             "aria-label": "Filter playlists", value: query, onChange: event => setQuery(event.target.value)
           }),
           h("p", { role: "status" }, selected.size + " selected across all filters"),
-          h("div", { className: "pm-picker" },
+          h("div", { className: "pm-picker", ref: picker },
             playlists.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase())).map(p =>
-              h("div", { key: p.uri, className: "pm-choice", "aria-busy": !!progress?.active.includes(p.uri) },
+              h("div", { key: p.uri, className: "pm-choice", "data-playlist": p.count == null ? p.uri : undefined, "aria-busy": !!progress?.active.includes(p.uri) },
                 h("label", null,
                   h("input", { type: "checkbox", value: p.uri, checked: selected.has(p.uri),
                     disabled: !!progress || loading, onChange: () => toggle(p.uri) }), rowStatus(p, progress), p.name),
+                h("span", { className: "pm-count", title: "Playlist size before filtering or removing duplicates" }, countLabel(counts.get(p.uri) ?? p.count)),
                 h("button", { className: "pm-preview", disabled: loading || !!progress,
                   "aria-label": "Preview " + p.name, onClick: () => read(p) }, "Preview")
               ))
