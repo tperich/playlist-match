@@ -67,3 +67,10 @@
 .pm-analysis .pm-open { margin-top:14px; }
 .pm-profile { margin-top:12px; padding:12px; border:1px solid #ffffff26; border-radius:10px; }
 .pm-profile strong { color:var(--spice-text,#fff); }
+
+.pm-picker { max-height:240px; overflow:auto; margin:8px 0; }
+.pm-choice { display:flex; align-items:center; gap:12px; border-bottom:1px solid #ffffff15; }
+.pm-choice label { flex:1; display:flex; align-items:center; gap:10px; padding:10px 0; cursor:pointer; overflow-wrap:anywhere; color:var(--spice-text,#fff); }
+.pm-choice input { accent-color:#1ed760; width:16px; height:16px; flex:none; }
+.pm-preview { background:none; border:0; cursor:pointer; color:inherit; padding:8px; }
+.pm-preview:hover { text-decoration:underline; }

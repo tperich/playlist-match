@@ -4,9 +4,9 @@ A Spicetify Custom App that recommends an existing playlist for a selected song 
 
 ## Find a playlist
 
-Opening PlaylistMatch loads owned or editable playlists and follows the current song. Start with a small playlist under **Analyze playlists**. Selecting it reads tracks locally. Click **Analyze playlist** to look up genres. Repeat for each playlist you want to compare, then click **Find a playlist**. The top five positive matches show shared genres and coverage. **Open playlist** navigates without editing.
+Opening PlaylistMatch loads owned or editable playlists and follows the current song. Under **Analyze playlists**, filter by name and check the playlists you want to compare. Changing the filter keeps hidden selections. **Preview** reads a playlist locally without selecting it. Click **Analyze playlist** or **Analyze N playlists**, then **Find a playlist**. The top five positive matches show shared genres and coverage. **Open playlist** navigates without editing.
 
-Before analysis, matching uses playlist names. After analysis it compares only the analyzed playlists and ignores titles. Use **Clear profiles and match names** to switch back. Profiles stay in memory until refresh or unmount. Refresh and reanalyze after playlist edits. **Try demo matching** runs offline fixtures.
+Before analysis, matching uses playlist names. After analysis it compares only the analyzed playlists and ignores titles. Use **Clear profiles and match names** to switch back. Profiles stay in memory until refresh or unmount. Rerun analysis after playlist edits. Each run rereads selected playlists, looks up each distinct song once across the batch and replaces the entire comparison set only on success. Refresh the library to discover new playlists. **Try demo matching** runs offline fixtures.
 
 ## What analysis does
 

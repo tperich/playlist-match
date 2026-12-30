@@ -93,3 +93,36 @@ test("retains separate track and artist evidence for skipped songs", async () =>
   assert.equal(rows.get(other.uri).artistReason, undefined);
   assert.equal(engine.playlistProfile(rows).missing, 2);
 });
+
+test("a batch resolves shared tracks once while keeping membership separate", async () => {
+  const choices = [{ uri: "left" }, { uri: "right" }];
+  const spotify = { tracks: async uri => ({ tracks: uri === "left" ? [song, other, song] : [song] }) };
+  const calls = [];
+  const service = { lookup: async item => {
+    calls.push(item.uri);
+    return { genres: rock, failed: [], cached: [] };
+  } };
+  const events = [];
+  const result = await profiles.analyzeSelection(choices, spotify, service, signal, info => events.push(info));
+  assert.deepEqual(calls, [song.uri, other.uri]);
+  assert.deepEqual([...result.get("left").keys()], [song.uri, other.uri]);
+  assert.deepEqual([...result.get("right").keys()], [song.uri]);
+  assert.equal(events.at(-1).total, 2);
+});
+
+test("a failed or canceled playlist read stops the batch before metadata leaves the client", async () => {
+  const choices = [{ uri: "first" }, { uri: "second" }];
+  const job = new AbortController();
+  const service = { lookup: assert.fail };
+  const spotify = { tracks: async uri => {
+    if (uri === "second") throw Error("Read failed");
+    return { tracks: [song] };
+  } };
+  const run = () => profiles.analyzeSelection(choices, spotify, service, job.signal, () => {});
+  await assert.rejects(run(), /Read failed/);
+  spotify.tracks = async () => {
+    job.abort();
+    return { tracks: [song] };
+  };
+  await assert.rejects(run(), { name: "AbortError" });
+});

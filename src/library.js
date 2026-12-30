@@ -102,20 +102,34 @@ var PlaylistMatchLibrary = (function () {
     const [progress, setProgress] = React.useState(null);
     const [notice, setNotice] = React.useState("");
     const analysis = React.useRef(null);
+    const [selected, setSelected] = React.useState(new Set());
+    const [query, setQuery] = React.useState("");
+    const [revision, setRevision] = React.useState(0);
+
+    function toggle(uri) {
+      const next = new Set(selected);
+      if (next.has(uri)) next.delete(uri);
+      else next.add(uri);
+      setSelected(next);
+      setNotice("");
+    }
 
     async function analyze() {
-      const { playlist, contents } = state;
+      const choices = state.playlists.filter(p => selected.has(p.uri));
+      if (!choices.length || analysis.current) return;
       const job = new AbortController();
       analysis.current = job;
-      setProgress({ done: 0, total: contents.tracks.length, hits: 0 });
+      setProgress({ reading: choices[0].name, done: 0, total: choices.length });
       setNotice("");
       try {
-        const rows = await PlaylistMatchProfiles.analyze(contents.tracks, metadata, job.signal, setProgress);
+        const updated = await PlaylistMatchProfiles.analyzeSelection(
+          choices, PlaylistMatchSpotify.create(Spicetify), metadata, job.signal, setProgress
+        );
         if (!job.signal.aborted) {
-          const updated = new Map(profiles);
-          updated.set(playlist.uri, rows);
           setProfiles(updated);
-          setNotice(playlist.name + " analyzed. Choose another playlist or click Find a playlist.");
+          set({ ...state, contents: null, playlist: null });
+          setRevision(revision + 1);
+          setNotice("Analysis complete. Click Find a playlist to compare the selected playlists.");
         }
       } catch (error) {
         setNotice(job.signal.aborted ? "Analysis canceled. Completed lookups remain cached." : error.message);
@@ -148,7 +162,11 @@ var PlaylistMatchLibrary = (function () {
         } else {
           setSong(spotify.currentTrack());
           next.playlists = await spotify.playlists();
-          if (!request.signal.aborted) setProfiles(new Map());
+          if (!request.signal.aborted) {
+            setProfiles(new Map());
+            setSelected(new Set());
+            setQuery("");
+          }
         }
         if (!request.signal.aborted) set({ ...next, loading: false, error: null });
       } catch (error) {
@@ -159,7 +177,7 @@ var PlaylistMatchLibrary = (function () {
     const { playlists, contents, loading, error } = state;
     return h("section", { className: "pm-library" },
       h("h2", null, h("span", { className: "pm-disc", "aria-hidden": true }), "PlaylistMatch",
-        h("small", { className: "pm-muted" }, "v0.4.0")),
+        h("small", { className: "pm-muted" }, "v0.5.0")),
       h("h3", null, "Find a home for your music"),
       loading && h("p", { role: "status" }, state.playlist ? "Reading playlist..." : "Reading library..."),
       error && h("div", { role: "alert" }, error,
@@ -168,24 +186,38 @@ var PlaylistMatchLibrary = (function () {
       song && h("p", { className: "pm-song" }, label(song)),
       !song && !loading && !error && h("p", null, "Play a song in Spotify to find a playlist."),
       playlists?.length === 0 && h("p", null, "No owned or editable playlists found."),
-      song && playlists?.length > 0 && h(Finder, { key: JSON.stringify([song.uri, ...profiles.keys()]), song, playlists, profiles }),
+      song && playlists?.length > 0 && h(Finder, { key: song.uri + ":" + revision + ":" + profiles.size, song, playlists, profiles }),
       h("details", { className: "pm-tools pm-analysis" },
         h("summary", null, "Analyze playlists"),
-        h("p", null, "Choose one playlist at a time. Once analyzed, only selected playlists compete. The current song is excluded from its own score."),
+        h("p", null, "Select playlists, then analyze to replace the comparison set. The current song is excluded from its own score."),
         playlists && h("p", { className: "pm-muted" }, playlists.length + " owned or editable playlists"),
         h("button", { className: "pm-button", disabled: loading || !!progress, onClick: () => read() }, "Refresh library"),
-        playlists?.length > 0 && h("select", {
-          className: "pm-select", "aria-label": "Choose a playlist", disabled: loading || !!progress,
-          value: state.playlist?.uri || "",
-          onChange: event => read(playlists.find(p => p.uri === event.target.value))
-        }, h("option", { value: "", disabled: true }, "Choose a playlist"),
-          playlists.map(p => h("option", { key: p.uri, value: p.uri }, p.name))),
+        playlists?.length > 0 && h("div", null,
+          h("input", {
+            type: "search", className: "pm-select", placeholder: "Filter playlists",
+            "aria-label": "Filter playlists", value: query, onChange: event => setQuery(event.target.value)
+          }),
+          h("p", { role: "status" }, selected.size + " selected across all filters"),
+          h("div", { className: "pm-picker" },
+            playlists.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase())).map(p =>
+              h("div", { key: p.uri, className: "pm-choice" },
+                h("label", null,
+                  h("input", { type: "checkbox", value: p.uri, checked: selected.has(p.uri),
+                    disabled: !!progress || loading, onChange: () => toggle(p.uri) }), p.name),
+                h("button", { className: "pm-preview", disabled: loading || !!progress,
+                  "aria-label": "Preview " + p.name, onClick: () => read(p) }, "Preview")
+              ))
+          )
+        ),
         h("p", { className: "pm-muted" }, "On a cache miss, analysis sends each Spotify track ID to Wikidata and the first artist ID if needed. Allow several minutes per 100 songs. Profiles last until refresh or leaving this page."),
-        contents?.tracks.length > 0 && !progress && h("button", { className: "pm-button", onClick: analyze },
-          profiles.has(state.playlist.uri) ? "Analyze again" : "Analyze playlist"),
+        playlists?.length > 0 && !progress && h("button", {
+          className: "pm-button", disabled: loading || !selected.size, onClick: analyze
+        }, selected.size === 1 ? "Analyze playlist" : "Analyze " + selected.size + " playlists"),
         progress && h("div", null,
-          h("p", { role: "status" }, progress.done + " / " + progress.total + " songs checked, " + progress.hits + " cached lookups"),
-          h("progress", { "aria-label": "Songs analyzed", value: progress.done, max: progress.total }),
+          h("p", { role: "status" }, progress.reading !== undefined
+            ? "Reading " + progress.reading + " (" + (progress.done + 1) + " of " + progress.total + ")"
+            : progress.done + " / " + progress.total + " unique songs checked, " + progress.hits + " cached lookups"),
+          h("progress", { "aria-label": progress.reading !== undefined ? "Playlists read" : "Songs analyzed", value: progress.done, max: progress.total }),
           h("button", { className: "pm-button", onClick: () => analysis.current.abort() }, "Cancel analysis")
         ),
         notice && h("p", { role: "status" }, notice),
@@ -211,7 +243,7 @@ var PlaylistMatchLibrary = (function () {
           })
         ),
         contents && h("details", null,
-          h("summary", null, "Preview tracks"),
+          h("summary", null, "Preview tracks: " + state.playlist.name),
           h("p", null, contents.total ? contents.tracks.length + " unique Spotify songs from " + contents.total + " entries" : "Empty playlist"),
           contents.tracks.slice(0, 10).map(song => h("p", { key: song.uri }, label(song))),
           contents.tracks.length > 10 && h("small", null, "Showing the first 10 songs.")

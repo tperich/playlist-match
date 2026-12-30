@@ -37,7 +37,32 @@ var PlaylistMatchProfiles = (function (providers) {
     return rows;
   }
 
-  return { evidenceFor, analyze };
+  async function analyzeSelection(playlists, spotify, metadata, signal, progress) {
+    const members = new Map();
+    const distinct = new Map();
+    for (const playlist of playlists) {
+      signal.throwIfAborted();
+      progress({ reading: playlist.name, done: members.size, total: playlists.length });
+      const { tracks } = await spotify.tracks(playlist.uri, signal);
+      signal.throwIfAborted();
+      const ids = new Set();
+      for (const song of tracks) {
+        ids.add(song.uri);
+        distinct.set(song.uri, song);
+      }
+      members.set(playlist.uri, ids);
+    }
+    // One lookup per song across the batch, with independent membership for each profile.
+    const rows = await analyze([...distinct.values()], metadata, signal, progress);
+    signal.throwIfAborted();
+    const profiles = new Map();
+    for (const [uri, ids] of members) {
+      profiles.set(uri, new Map(Array.from(ids, id => [id, rows.get(id)])));
+    }
+    return profiles;
+  }
+
+  return { evidenceFor, analyze, analyzeSelection };
 })(typeof PlaylistMatchMetadata !== "undefined" ? PlaylistMatchMetadata : require("./metadata"));
 
 if (typeof module !== "undefined" && module.exports) module.exports = PlaylistMatchProfiles;
