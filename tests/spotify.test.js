@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { create } = require("../src/spotify");
-const song = { uri: "spotify:track:A", name: "Song", artists: [{ name: "Artist" }] };
+const song = { uri: "spotify:track:A", name: "Song", artists: [{ name: "Artist", uri: "spotify:artist:A" }] };
 const uri = "spotify:playlist:A";
 
 test("snapshots the player and ignores non-song playback", () => {
@@ -9,7 +9,7 @@ test("snapshots the player and ignores non-song playback", () => {
   const adapter = create({ Player });
   assert.equal(adapter.currentTrack(), null);
   Player.data = { item: song };
-  assert.deepEqual(adapter.currentTrack(), { uri: song.uri, title: "Song", artists: ["Artist"] });
+  assert.deepEqual(adapter.currentTrack(), { uri: song.uri, title: "Song", artistUri: "spotify:artist:A", artists: ["Artist"] });
   Player.data.item = { uri: "spotify:episode:B", name: "Podcast" };
   assert.equal(adapter.currentTrack(), null);
 });

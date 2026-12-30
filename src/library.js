@@ -1,7 +1,7 @@
 var PlaylistMatchLibrary = (function () {
   const React = Spicetify.React;
   const h = React.createElement;
-  const label = song => [song.artists.join(", "), song.title].filter(Boolean).join(" — ");
+  const label = song => [song.artists.join(", "), song.title].filter(Boolean).join(" \u2014 ");
 
   const metadata = PlaylistMatchMetadata.create(PlaylistMatchEngine, {
     getItem: key => localStorage.getItem(key),
@@ -9,34 +9,37 @@ var PlaylistMatchLibrary = (function () {
   });
 
   function Tags({ song }) {
-    const [key, setKey] = React.useState("");
     const [busy, setBusy] = React.useState(false);
-    const [result, setResult] = React.useState(null);
+    const [message, setMessage] = React.useState("");
 
-    async function inspect() {
+    async function inspect(kind) {
       setBusy(true);
+      setMessage("Checking Wikidata...");
       try {
-        const provider = PlaylistMatchMetadata.lastFm(key.trim(), PlaylistMatchMetadata.fetchJson);
-        setResult(await metadata.lookup(song, [provider]));
+        const result = await metadata.lookup(song, [PlaylistMatchMetadata.wikidata(kind)]);
+        const source = kind === "track" ? "Track" : "First artist";
+        const prefix = source + (result.cached.length ? " (cached)" : "") + ": ";
+        if (result.failed.length) {
+          const detail = result.reason === "timeout" ? "Request timed out" :
+            result.reason === "HTTP 429" ? "Wikidata rate limit reached" :
+            "Lookup failed (" + (result.reason || "missing ID") + ")";
+          setMessage(source + ": " + detail + ". Try again later.");
+        } else {
+          const missing = result.reason === "unlinked" ? "No Wikidata match for this Spotify ID." :
+            "Wikidata matched this ID but listed no usable genres.";
+          setMessage(prefix + (result.genres.map(tag => tag.name).join(", ") ||
+            (kind === "track" && song.artistUri ? missing + " Try Check artist genres." : missing)));
+        }
       } finally {
         setBusy(false);
       }
     }
 
-    return h("details", null,
-      h("summary", null, "Check Last.fm tags"),
-      h("p", null, "On a cache miss, send the song title and first artist to Last.fm. Tags are cached locally for 7 days. The key stays in memory while this panel is mounted."),
-      h("input", {
-        type: "password", autoComplete: "off", className: "pm-select",
-        placeholder: "Last.fm API key", "aria-label": "Last.fm API key",
-        value: key, disabled: busy, onChange: event => setKey(event.target.value)
-      }),
-      h("button", { className: "pm-button", disabled: busy || !key.trim(), onClick: inspect },
-        busy ? "Looking up tags..." : "Look up tags"),
-      result && h("p", { role: "status" }, result.failed.length
-        ? "Last.fm lookup failed. Check your API key and connection."
-        : (result.cached.length ? "Cached: " : "Last.fm: ") +
-          (result.genres.map(tag => tag.name).join(", ") || "No tags found."))
+    return h("div", null,
+      h("p", null, "Each button sends only the selected Spotify ID to Wikidata on a cache miss. Artist genres describe the artist as a whole."),
+      h("button", { className: "pm-button", disabled: busy, onClick: () => inspect("track") }, "Check track genres"),
+      song.artistUri && h("button", { className: "pm-button", disabled: busy, onClick: () => inspect("artist") }, "Check artist genres"),
+      h("p", { role: "status" }, message)
     );
   }
 
@@ -64,14 +67,14 @@ var PlaylistMatchLibrary = (function () {
 
     const { song, playlists, contents, loading, error } = state;
     return h("section", { className: "pm-panel" },
-      h("h2", null, "Spotify library"),
+      h("h2", null, "Spotify library ", h("small", { className: "pm-muted" }, "v0.2.1")),
       h("p", null, "Read the current song and your playlists. Genre matching is available in the demo."),
       h("button", { className: "pm-button", disabled: loading, onClick: () => read() },
         playlists ? "Refresh library" : "Load library"),
-      loading && h("p", { role: "status" }, state.playlist ? "Reading playlist…" : "Reading library…"),
+      loading && h("p", { role: "status" }, state.playlist ? "Reading playlistâ€¦" : "Reading libraryâ€¦"),
       error && h("p", { role: "alert" }, error),
       "song" in state && h("p", null, song ? "At refresh: " + label(song) : "No Spotify song selected."),
-      song && song.artists.length > 0 && h(Tags, { key: song.uri, song }),
+      song && h(Tags, { key: song.uri, song }),
       playlists && h("p", null, playlists.length ? playlists.length + " owned or editable playlists" : "No owned or editable playlists found."),
       playlists?.length > 0 && h("select", {
         className: "pm-select", "aria-label": "Inspect playlist", disabled: loading,
