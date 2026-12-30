@@ -7,6 +7,7 @@
     "src/demo-data.js",
     "src/spotify.js",
     "src/metadata.js",
+    "src/profiles.js",
     "src/library.js",
     "src/app.js"
   ]

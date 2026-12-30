@@ -106,7 +106,37 @@ var PlaylistMatchEngine = (function () {
     return rankPlaylists(genres, candidates).filter(item => item.score > 0);
   }
 
-  return { normalizeTag, buildProfile, weightedJaccard, rankPlaylists, matchNames };
+  function playlistProfile(rows, excludeUri) {
+    const totals = new Map();
+    const stats = { tracks: 0, artists: 0, missing: 0, failed: 0, present: rows.has(excludeUri) };
+    let mass = 0;
+    for (const [uri, row] of rows) {
+      if (uri === excludeUri) continue;
+      if (row.failed) { stats.failed++; continue; }
+      const tags = Object.entries(buildProfile(row.genres)).filter(([, weight]) => weight > 0);
+      if (!tags.length) { stats.missing++; continue; }
+      const artist = row.source === "artist";
+      if (artist) stats.artists++;
+      else stats.tracks++;
+      const confidence = artist ? 0.5 : 1;
+      const sum = tags.reduce((total, [, weight]) => total + weight, 0);
+      for (const [name, weight] of tags) {
+        totals.set(name, (totals.get(name) || 0) + confidence * weight / sum);
+      }
+      mass += confidence;
+    }
+    const genres = Array.from(totals, ([name, total]) => ({ name, weight: total / mass }));
+    return { ...stats, genres, covered: stats.tracks + stats.artists, total: rows.size - Number(stats.present) };
+  }
+
+  function matchContents(tags, playlists, profiles, excludeUri) {
+    const candidates = playlists.filter(item => profiles.has(item.uri)).map(item => ({
+      ...item, ...playlistProfile(profiles.get(item.uri), excludeUri)
+    }));
+    return rankPlaylists(tags, candidates).filter(item => item.score > 0);
+  }
+
+  return { normalizeTag, buildProfile, weightedJaccard, rankPlaylists, matchNames, playlistProfile, matchContents };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = PlaylistMatchEngine;

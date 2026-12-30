@@ -1,0 +1,37 @@
+var PlaylistMatchProfiles = (function (providers) {
+  async function evidenceFor(song, metadata, signal) {
+    const track = await metadata.lookup(song, [providers.wikidata("track")]);
+    signal?.throwIfAborted();
+    if (track.genres.length || !song.artistUri || track.reason === "HTTP 429") {
+      return { ...track, source: "track" };
+    }
+    const artist = await metadata.lookup(song, [providers.wikidata("artist")]);
+    signal?.throwIfAborted();
+    if (!artist.genres.length && track.failed.length && !artist.failed.length) return { ...track, source: "track" };
+    return { ...artist, source: "artist", cached: [...track.cached, ...artist.cached] };
+  }
+
+  async function analyze(tracks, metadata, signal, progress) {
+    const rows = new Map();
+    const unique = new Map(tracks.map(track => [track.uri, track]));
+    let hits = 0;
+    let failures = 0;
+    for (const song of unique.values()) {
+      signal.throwIfAborted();
+      const result = await evidenceFor(song, metadata, signal);
+      if (result.reason === "HTTP 429") throw Error("Wikidata rate limit reached. Retry later to reuse cached results.");
+      failures = result.failed.length ? failures + 1 : 0;
+      if (failures >= 3 && rows.size + 1 < unique.size) {
+        throw Error("Three consecutive lookups failed. Check your connection and retry to reuse cached results.");
+      }
+      hits += result.cached.length;
+      rows.set(song.uri, { genres: result.genres, source: result.source, failed: !!result.failed.length });
+      progress({ done: rows.size, total: unique.size, hits });
+    }
+    return rows;
+  }
+
+  return { evidenceFor, analyze };
+})(typeof PlaylistMatchMetadata !== "undefined" ? PlaylistMatchMetadata : require("./metadata"));
+
+if (typeof module !== "undefined" && module.exports) module.exports = PlaylistMatchProfiles;
