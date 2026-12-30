@@ -40,20 +40,38 @@ var PlaylistMatchProfiles = (function (providers) {
   async function analyzeSelection(playlists, spotify, metadata, signal, progress) {
     const members = new Map();
     const distinct = new Map();
+    const owners = new Map();
     for (const playlist of playlists) {
       signal.throwIfAborted();
-      progress({ reading: playlist.name, done: members.size, total: playlists.length });
+      progress({ active: [playlist.uri], reading: playlist.name, done: members.size, total: playlists.length });
       const { tracks } = await spotify.tracks(playlist.uri, signal);
       signal.throwIfAborted();
       const ids = new Set();
       for (const song of tracks) {
+        if (ids.has(song.uri)) continue;
         ids.add(song.uri);
+        if (!owners.has(song.uri)) owners.set(song.uri, []);
+        owners.get(song.uri).push(playlist.uri);
         distinct.set(song.uri, song);
       }
       members.set(playlist.uri, ids);
     }
     // One lookup per song across the batch, with independent membership for each profile.
-    const rows = await analyze([...distinct.values()], metadata, signal, progress);
+    const songs = [...distinct.values()];
+    const remaining = new Map(Array.from(members, ([uri, ids]) => [uri, ids.size]));
+    function report(info) {
+      const next = songs[info.done];
+      const active = next ? owners.get(next.uri) : [];
+      const complete = [...remaining.keys()].filter(uri => remaining.get(uri) === 0);
+      progress({ ...info, active, complete });
+    }
+    report({ done: 0, total: songs.length, hits: 0 });
+    const rows = await analyze(songs, metadata, signal, info => {
+      for (const uri of owners.get(songs[info.done - 1].uri)) {
+        remaining.set(uri, remaining.get(uri) - 1);
+      }
+      report(info);
+    });
     signal.throwIfAborted();
     const profiles = new Map();
     for (const [uri, ids] of members) {

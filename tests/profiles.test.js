@@ -108,6 +108,9 @@ test("a batch resolves shared tracks once while keeping membership separate", as
   assert.deepEqual([...result.get("left").keys()], [song.uri, other.uri]);
   assert.deepEqual([...result.get("right").keys()], [song.uri]);
   assert.equal(events.at(-1).total, 2);
+  assert.deepEqual(events.map(event => event.active), [["left"], ["right"], ["left", "right"], ["left"], []]);
+  assert.deepEqual(events.at(-2).complete, ["right"]);
+  assert.deepEqual(events.at(-1).complete, ["left", "right"]);
 });
 
 test("a failed or canceled playlist read stops the batch before metadata leaves the client", async () => {

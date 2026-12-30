@@ -137,7 +137,12 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.equal(requests.length, 3);
   const analyze = () => screen().find(node => node.children?.includes("Analyze playlist")).props.onClick();
   toggle(list.uri);
-  await analyze();
+  const pending = analyze();
+  assert.ok(screen().some(node => node.props?.["aria-label"] === "Reading " + list.name));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(screen().some(node => node.props?.["aria-label"] === "Analyzing " + list.name));
+  await pending;
+  assert.ok(!screen().some(node => node.props?.className === "pm-spinner"));
   assert.equal(requests.length, 4);
   assert.ok(screen().includes("Matching songs in 1 analyzed playlist"));
   await lookup();

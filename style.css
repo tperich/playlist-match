@@ -74,3 +74,10 @@
 .pm-choice input { accent-color:#1ed760; width:16px; height:16px; flex:none; }
 .pm-preview { background:none; border:0; cursor:pointer; color:inherit; padding:8px; }
 .pm-preview:hover { text-decoration:underline; }
+.pm-choice[aria-busy="true"] { background:#1ed76012; }
+.pm-choice[aria-busy="true"] label { color:var(--spice-button-active,#1ed760); }
+.pm-spinner,.pm-done { flex:none; width:14px; height:14px; color:#1ed760; }
+.pm-spinner { box-sizing:border-box; border:2px solid #1ed76046; border-top-color:currentColor; border-radius:50%; animation:pm-spin .8s linear infinite; }
+.pm-done { font-weight:700; line-height:14px; text-align:center; }
+@keyframes pm-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .pm-spinner { animation:none; border-right-color:currentColor; } }

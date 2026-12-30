@@ -94,6 +94,17 @@ var PlaylistMatchLibrary = (function () {
     );
   }
 
+  function rowStatus(playlist, progress) {
+    if (progress?.active.includes(playlist.uri)) {
+      const action = progress.reading !== undefined ? "Reading " : "Analyzing ";
+      return h("span", { className: "pm-spinner", role: "img", "aria-label": action + playlist.name });
+    }
+    if (progress?.complete?.includes(playlist.uri)) {
+      return h("span", { className: "pm-done", role: "img", "aria-label": "Checked " + playlist.name }, "\u2713");
+    }
+    return null;
+  }
+
   return function Library() {
     const [state, set] = React.useState({ loading: true });
     const [song, setSong] = React.useState(null);
@@ -119,7 +130,7 @@ var PlaylistMatchLibrary = (function () {
       if (!choices.length || analysis.current) return;
       const job = new AbortController();
       analysis.current = job;
-      setProgress({ reading: choices[0].name, done: 0, total: choices.length });
+      setProgress({ active: [choices[0].uri], reading: choices[0].name, done: 0, total: choices.length });
       setNotice("");
       try {
         const updated = await PlaylistMatchProfiles.analyzeSelection(
@@ -200,10 +211,10 @@ var PlaylistMatchLibrary = (function () {
           h("p", { role: "status" }, selected.size + " selected across all filters"),
           h("div", { className: "pm-picker" },
             playlists.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase())).map(p =>
-              h("div", { key: p.uri, className: "pm-choice" },
+              h("div", { key: p.uri, className: "pm-choice", "aria-busy": !!progress?.active.includes(p.uri) },
                 h("label", null,
                   h("input", { type: "checkbox", value: p.uri, checked: selected.has(p.uri),
-                    disabled: !!progress || loading, onChange: () => toggle(p.uri) }), p.name),
+                    disabled: !!progress || loading, onChange: () => toggle(p.uri) }), rowStatus(p, progress), p.name),
                 h("button", { className: "pm-preview", disabled: loading || !!progress,
                   "aria-label": "Preview " + p.name, onClick: () => read(p) }, "Preview")
               ))
