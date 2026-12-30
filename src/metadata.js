@@ -18,10 +18,11 @@ var PlaylistMatchMetadata = (function () {
       cacheKey: identifier,
       async lookup(song, signal) {
         const match = '?item wdt:' + property + ' "' + identifier(song) + '" .';
-        // Anchor both branches by Spotify ID so missing genres still return the item.
+        // Resolve labels after matching the optional genre, even for items without genres.
         const query = new URLSearchParams({
-          query: 'SELECT DISTINCT ?item ?genreLabel WHERE { { ' + match + ' } UNION { ' + match +
-            ' ?item wdt:P136 ?genre . SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } } LIMIT 20',
+          query: 'SELECT DISTINCT ?item ?genre ?genreLabel WHERE { ' + match +
+            ' OPTIONAL { ?item wdt:P136 ?genre . } ' +
+            'SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 20',
           format: "json"
         });
         const data = await request("https://query.wikidata.org/sparql?" + query, {
@@ -63,7 +64,7 @@ var PlaylistMatchMetadata = (function () {
     return response.json();
   }
 
-  function create(engine, storage, { now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeout = 8000 } = {}) {
+  function create(engine, storage, { now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeout = 15000 } = {}) {
     const pending = new Map();
     const queues = new Map();
 
@@ -89,7 +90,7 @@ var PlaylistMatchMetadata = (function () {
       try {
         identity = provider.cacheKey ? provider.cacheKey(song) : [normalize(song.title), normalize(song.artists[0])];
       } catch { return Promise.resolve({ tags: [], failed: true }); }
-      const key = "playlistmatch:v2:" + JSON.stringify([provider.id, identity]);
+      const key = "playlistmatch:v3:" + JSON.stringify([provider.id, identity]);
       if (pending.has(key)) return pending.get(key);
       try {
         const cached = JSON.parse(storage.getItem(key));

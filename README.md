@@ -10,7 +10,7 @@ Open PlaylistMatch and click **Load library** to capture the current song (inclu
 
 ## Keyless genre lookup
 
-After loading the library, choose **Check track genres** or **Check artist genres** (when the first artist URI is available). Each manual cache miss sends one Spotify ID to [Wikidata](https://query.wikidata.org/). No developer account or API key is required. Track and artist evidence stay separate. Missing links and missing genres both produce empty results. A cached miss expires after one day and a hit after seven days. Network errors are not cached. Requests share a queue with a 1.1 second gap and an eight-second timeout.
+After loading the library, choose **Check track genres** or **Check artist genres** (when the first artist URI is available). Each manual cache miss sends one Spotify ID to [Wikidata](https://query.wikidata.org/). No developer account or API key is required. Track and artist evidence stay separate. Missing links and missing genres both produce empty results. A cached miss expires after one day and a hit after seven days. Network errors are not cached. Requests share a queue with a 1.1 second gap and a 15-second timeout.
 
 The lookup uses [Spotify track ID](https://www.wikidata.org/wiki/Property:P2207) or [artist ID](https://www.wikidata.org/wiki/Property:P1902) with [genre](https://www.wikidata.org/wiki/Property:P136). MusicBrainz remains disabled pending transport verification. Keep bulk indexing off the public query service until coverage and usage limits have been evaluated.
 

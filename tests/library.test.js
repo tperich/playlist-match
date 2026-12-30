@@ -93,7 +93,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));
   assert.equal(requests.length, 0);
-  assert.ok(screen().includes("v0.2.0"));
+  assert.ok(screen().includes("v0.2.1"));
   assert.ok(!screen().some(node => node.type === "input"));
   const lookup = () => screen().find(node => node.children?.includes("Check track genres")).props.onClick();
   await lookup();

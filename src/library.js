@@ -67,7 +67,7 @@ var PlaylistMatchLibrary = (function () {
 
     const { song, playlists, contents, loading, error } = state;
     return h("section", { className: "pm-panel" },
-      h("h2", null, "Spotify library ", h("small", { className: "pm-muted" }, "v0.2.0")),
+      h("h2", null, "Spotify library ", h("small", { className: "pm-muted" }, "v0.2.1")),
       h("p", null, "Read the current song and your playlists. Genre matching is available in the demo."),
       h("button", { className: "pm-button", disabled: loading, onClick: () => read() },
         playlists ? "Refresh library" : "Load library"),

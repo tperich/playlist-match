@@ -14,7 +14,9 @@ test("deduplicates concurrent requests and persists normalized results without t
   let calls = 0;
   const provider = metadata.wikidata("track", async url => {
     calls++;
-    assert.match(new URL(url).searchParams.get("query"), /P2207 "A{22}"/);
+    const query = new URL(url).searchParams.get("query");
+    assert.match(query, /P2207 "A{22}"/);
+    assert.match(query, /OPTIONAL \{ \?item wdt:P136 \?genre \. \} SERVICE wikibase:label/);
     return { results: { bindings: [{ genreLabel: { value: "doom" } }, { genreLabel: { value: "rock" } }] } };
   });
   let clock = 0;
