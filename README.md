@@ -2,17 +2,17 @@
 
 A Spicetify Custom App that recommends an existing playlist for a selected song using deterministic genre similarity. No LLMs, no cloud backend.
 
-## Current status: MVP 0.1
+## Phase 1 — read-only library inspection
 
-The first vertical slice is implemented:
-- Spicetify Custom App shell and sidebar manifest.
-- Manual track selection using fixture data.
-- Genre normalization and parent-genre expansion.
-- Weighted Jaccard ranking of playlist profiles.
-- Ranked results with match scores and short explanations.
-- Unit tests for normalization and matching.
+Open PlaylistMatch and click **Load library** to capture the current song (including paused playback) and list owned or editable playlists inside folders. Select a playlist to read all pages and preview ten distinct songs. Refresh after changing songs. Episodes, local files and unavailable rows without track identity are skipped. Repeated track URIs count once per playlist. Followed playlists without edit rights are excluded.
 
-**Important:** this version uses demo tracks and demo playlists. It does not yet read your Spotify library or call MusicBrainz/Last.fm. It does not modify playlists.
+**Try demo matching** runs the original fixture ranking offline. Live recommendations need genre profiles first. Playlist inspection is read-only. To inspect tags for the current song, open **Check Last.fm tags**, enter your own Last.fm API key and click **Look up tags**. This sends the title and first artist to Last.fm on cache misses. The key is held in component memory and sent in the API query. Avoid sharing network logs. Local storage contains title, first artist and tags. Positive entries expire after seven days and misses after one day. Expired entries are replaced on demand.
+
+## Metadata providers
+
+src/metadata.js serializes requests per provider with a 1.1 second gap and an eight-second timeout per fetch. Concurrent lookups share work. Each provider's strongest tag gets weight 1. The engine takes the maximum weight per normalized tag. Community tags may include non-genres. Provider failures are reported separately and never cached.
+
+MusicBrainz recording search requires an identifying User-Agent. Chromium can drop it, so the adapter is available for tests and a future verified transport only. See [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API), [MDN](https://developer.mozilla.org/en-US/docs/Glossary/Forbidden_request_header) and [Last.fm](https://www.last.fm/api/show/track.getTopTags).
 
 ## Requirements
 
@@ -22,19 +22,12 @@ The first vertical slice is implemented:
 
 ## Install into Spicetify
 
-Copy the `PlaylistMatch` folder into:
+Run either command from the repository root to install or refresh the app. Both commands restart Spotify through Spicetify.
 
-- Windows: `%appdata%\\spicetify\\CustomApps\\playlistmatch`
-- Linux/macOS: `~/.config/spicetify/CustomApps/playlistmatch`
+- Windows PowerShell: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+- Bash: ash ./install.sh (WSL uses the Windows installer when spicetify.exe is on PATH.)
 
-Then run:
-
-```bash
-spicetify config custom_apps playlistmatch
-spicetify apply
-```
-
-Restart Spotify if the app does not appear.
+Open PlaylistMatch in the sidebar and select **Load library**.
 
 ## Development checks
 
@@ -52,13 +45,11 @@ npm run check
 - `style.css`: Spotify-themed UI.
 - `tests/engine.test.js`: matching-engine tests.
 
-## Next vertical slice
+## Integration and roadmap
 
-1. Implement `SpicetifyAdapter` to enumerate the user's playlists and their tracks.
-2. Build and persist genre profiles for each playlist.
-3. Add MusicBrainz and Last.fm metadata providers with throttling and caching.
-4. Replace demo fixtures with real library data.
-5. Add explicit, user-confirmed "Add to playlist" only after recommendation quality is validated.
+The UI calls src/spotify.js for a snapshot of [Player.data](https://spicetify.app/docs/development/api-wrapper/methods/player) and [internal Platform APIs](https://spicetify.app/docs/development/api-wrapper/methods/platform). Checked against local Spotify 1.2.92.148 with Spicetify 2.46.7. RootlistAPI.getContents() returns a folder tree. PlaylistAPI.getContents(uri, { offset, limit }) returns items and totalLength. Advance by raw rows including skipped entries. Internal contracts can change. In Spotify, verify a nested playlist with over 50 entries, an empty playlist, and refresh during paused playback before relying on a new client version.
+
+Build weighted profiles from distinct tracks and explain coverage gaps before ranking. Keep all comparisons manual and the engine independent of Spotify. No backend or inference service is required.
 
 ## Matching notes
 

@@ -9,6 +9,9 @@
 .pm-subtitle,.pm-muted,.pm-trackcount,.pm-footer,.pm-footnote { color:var(--spice-subtext,#a7a7a7); }
 .pm-subtitle { font-size:13px;margin-top:3px; }
 .pm-pill { margin-left:auto;border:1px solid var(--spice-button,#555);border-radius:99px;padding:6px 10px;font-size:10px;letter-spacing:1px;color:var(--spice-subtext,#aaa); }
+.pm-shell > .pm-button { margin-bottom: 18px; }
+.pm-panel .pm-select { margin-top: 12px; }
+.pm-button:disabled { opacity: .55; cursor: wait; }
 .pm-panel { background:var(--spice-card,#181818);border:1px solid var(--spice-button,#333);border-radius:16px;padding:22px; }
 .pm-label { display:block;font-size:10px;font-weight:700;letter-spacing:1.4px;color:var(--spice-subtext,#aaa);margin-bottom:10px; }
 .pm-select { width:100%;background:var(--spice-main,#121212);color:var(--spice-text,#fff);border:1px solid var(--spice-button,#444);border-radius:8px;padding:13px;font-size:14px; }
