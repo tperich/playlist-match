@@ -56,7 +56,18 @@ var PlaylistMatchSpotify = (function () {
       }
     }
 
-    return { currentTrack, playlists, tracks };
+    function watchTrack(update) {
+      const player = client?.Player;
+      const changed = () => update(currentTrack());
+      player?.addEventListener?.("songchange", changed);
+      return () => player?.removeEventListener?.("songchange", changed);
+    }
+
+    function openPlaylist(uri) {
+      client.Platform.History.push("/playlist/" + uri.split(":")[2]);
+    }
+
+    return { currentTrack, playlists, tracks, watchTrack, openPlaylist };
   }
   return { create };
 })();

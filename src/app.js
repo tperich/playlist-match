@@ -77,9 +77,10 @@ var PlaylistMatchApp = (function () {
   function App() {
     const [demo, setDemo] = React.useState(false);
     return h("div", { className: "pm-shell" },
-      h("button", { className: "pm-button", onClick: () => setDemo(!demo) },
-        demo ? "Back to Spotify library" : "Try demo matching"),
-      demo ? h(Demo) : h(PlaylistMatchLibrary)
+      h(PlaylistMatchLibrary),
+      h("details", { className: "pm-tools", onToggle: event => setDemo(event.currentTarget.open) },
+        h("summary", null, "Try demo matching"),
+        demo && h(Demo))
     );
   }
 

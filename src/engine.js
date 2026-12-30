@@ -91,7 +91,22 @@ var PlaylistMatchEngine = (function () {
       .sort((a, b) => b.score - a.score);
   }
 
-  return { normalizeTag, buildProfile, weightedJaccard, rankPlaylists };
+  function matchNames(genres, playlists) {
+    const tokens = value => String(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const names = new Set(genres.map(tag => tag.name));
+    const terms = [...names].filter(name => tokens(name)).map(name => [tokens(name), name]);
+    for (const [alias, genre] of Object.entries(ALIASES)) {
+      if (names.has(genre)) terms.push([alias, genre]);
+    }
+    const candidates = playlists.map(playlist => {
+      const title = " " + tokens(playlist.name) + " ";
+      const matched = terms.filter(([term]) => title.includes(" " + term + " ")).map(([, genre]) => genre);
+      return { ...playlist, genres: [...new Set(matched)] };
+    });
+    return rankPlaylists(genres, candidates).filter(item => item.score > 0);
+  }
+
+  return { normalizeTag, buildProfile, weightedJaccard, rankPlaylists, matchNames };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = PlaylistMatchEngine;
