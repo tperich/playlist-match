@@ -126,3 +126,41 @@ test("a held-out query cannot recommend a playlist that only contained that song
   job.abort();
   await assert.rejects(evaluation.run(isolated, { signal: job.signal }), { name: "AbortError" });
 });
+
+test("full evaluation holds out all unique songs with fixed weights, including abstentions and overlapping memberships", async () => {
+  const rows = new Map(Array.from({ length: 152 }, (_, i) => [String(i), { artistUris: ["common"] }]));
+  const profiles = new Map([["a", rows], ["b", new Map([["0", rows.get("0")], ["lone", { artistUris: ["new"] }]])]]);
+  const result = await evaluation.run(profiles, { full: true, yieldTask: async () => {} });
+  assert.equal(result.total, 153);
+  assert.equal(result.scores.local.n, 153);
+  assert.equal(result.samples.length, 153);
+  assert.equal(result.multi, 1);
+  assert.equal(result.first, 152);
+  assert.equal(result.three, 152);
+  assert.equal(result.abstained, 1);
+  assert.equal(result.tuning, 0);
+  assert.equal(result.tuned, undefined);
+  assert.equal(result.scores["new artist"].n, 1);
+  assert.deepEqual(result.samples.find(s => s.uri === "0").predictions, ["a"]);
+  assert.equal(result.scores.local.mrr, 152 / 153);
+});
+
+test("full library separates no evidence, shared credits, album-only hits and singleton targets", async () => {
+  const data = new Map([
+    ["big", new Map([["a", { artistUris: ["A"], albumUri: "album" }],
+      ["b", { artistUris: ["A"] }], ["c", { artistUris: ["C"], albumUri: "album" }]])],
+    ["small", new Map([["d", { artistUris: ["D"] }]])]
+  ]);
+  const report = await evaluation.run(data, { full: true, yieldTask: async () => {} });
+  assert.equal(report.scores.local.n, 4);
+  assert.equal(report.scores.local.top1, .75);
+  assert.equal(report.scores["shared artist"].n, 2);
+  assert.equal(report.scores["new artist"].top1, .5);
+  assert.equal(report.scores["largest playlists"].top1, .75);
+  assert.equal(report.scores["largest playlists"].coverage, 1);
+  assert.equal(report.isolated, 1);
+  assert.equal(report.abstained, 1);
+  const controller = new AbortController();
+  await assert.rejects(evaluation.run(data, { full: true, signal: controller.signal,
+    yieldTask: async () => controller.abort() }), { name: "AbortError" });
+});

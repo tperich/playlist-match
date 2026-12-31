@@ -27,12 +27,50 @@ var PlaylistMatchEvaluation = (function (scorer) {
     };
   }
 
+  function prediction({ uri, memberships }, ranked) {
+    const rank = ranked.findIndex(item => memberships.has(item.uri)) + 1;
+    return { uri, memberships: [...memberships], predictions: ranked.slice(0, 3).map(item => item.uri), rank };
+  }
+
   function evaluate(cases, weights) {
-    return cases.map(({ uri, memberships, comparisons }) => {
-      const ranked = scorer.rank(comparisons, weights);
-      const rank = ranked.findIndex(item => memberships.has(item.uri)) + 1;
-      return { uri, memberships: [...memberships], predictions: ranked.slice(0, 3).map(item => item.uri), rank };
-    });
+    return cases.map(sample => prediction(sample, scorer.rank(sample.comparisons, weights)));
+  }
+
+  // Fixed-weight leave-one-out: keep compact predictions, not every song/playlist comparison.
+  async function fullScan(library, playlists, profiles, definitions, config, options) {
+    const { signal, yieldTask, progress } = options;
+    const settings = { local: scorer.local };
+    if (definitions.genre) settings.combined = { ...scorer.local, genre: config.genre };
+    for (const key of Object.keys(definitions)) settings[key] = { [key]: config[key] };
+    const results = Object.fromEntries(Object.keys(settings).map(key => [key, []]));
+    const shared = [], unseen = [], largest = [];
+    let multi = 0, isolated = 0;
+    for (const [i, song] of library.entries()) {
+      if (i % 8 === 0) {
+        progress(i, library.length);
+        await yieldTask();
+      }
+      signal?.throwIfAborted();
+      const comparisons = scorer.measure({ ...song.row, uri: song.uri }, playlists, profiles, definitions);
+      for (const [key, weights] of Object.entries(settings)) {
+        results[key].push(prediction(song, scorer.rank(comparisons, weights)));
+      }
+      const sample = results.local.at(-1);
+      if (song.memberships.size > 1) multi++;
+      if (![...song.memberships].some(id => profiles.get(id).size > 1)) isolated++;
+      if (song.row.artistUris?.length) (results.artist?.at(-1)?.predictions.length ? shared : unseen).push(sample);
+      // Compare against a simple popularity heuristic using only remaining entries.
+      largest.push(prediction(song, comparisons.sort((a,b) => b.total - a.total || a.uri.localeCompare(b.uri))));
+    }
+    const scores = Object.fromEntries(Object.entries(results).map(([name, values]) => [name, metrics(values)]));
+    scores["largest playlists"] = metrics(largest);
+    if (shared.length) scores["shared artist"] = metrics(shared);
+    if (unseen.length) scores["new artist"] = metrics(unseen);
+    progress(library.length, library.length);
+    return { full: true, playlistCount: playlists.length, scores, tuning: 0, tuningUris: [],
+      samples: results.local, multi, isolated, first: results.local.filter(s => s.rank === 1).length,
+      three: results.local.filter(s => s.rank > 0 && s.rank <= 3).length,
+      abstained: results.local.filter(s => !s.predictions.length).length };
   }
 
   // Only use tuning memberships when selecting weights. Ties keep the initial setting.
@@ -52,13 +90,13 @@ var PlaylistMatchEvaluation = (function (scorer) {
     return best;
   }
 
-  async function run(profiles, { limit = 150, yieldTask = () => new Promise(resolve => setTimeout(resolve, 0)),
+  async function run(profiles, { full = false, limit = 150, yieldTask = () => new Promise(resolve => setTimeout(resolve, 0)),
       signal, progress = () => {}, config = scorer.weights } = {}) {
     if (!Number.isSafeInteger(limit) || limit < 2) throw Error("Choose at least two evaluation songs.");
     if (profiles.size < 2) throw Error("Analyze at least two playlists to evaluate recommendations.");
     const playlists = Array.from(profiles.keys(), uri => ({ uri }));
     const library = samples(profiles);
-    const chosen = library.slice(0, limit);
+    const chosen = full ? library : library.slice(0, limit);
     if (chosen.length < 2) throw Error("At least two distinct songs are needed.");
     const tuning = [], heldOut = [];
     const enabled = Object.keys(config).filter(key => config[key] > 0 && scorer.signals[key]);
@@ -84,6 +122,10 @@ var PlaylistMatchEvaluation = (function (scorer) {
       }
     }
     const definitions = Object.fromEntries(enabled.filter(id => coverage[id]).map(id => [id, scorer.signals[id]]));
+    if (full) {
+      const result = await fullScan(library, playlists, profiles, definitions, config, { signal, yieldTask, progress });
+      return { ...result, total: library.length, coverage, providers };
+    }
     // Never expose test memberships to the tuning pass, even as playlist context.
     const testIds = new Set(chosen.filter((_, index) => index % 3 !== 0).map(item => item.uri));
     const training = new Map();

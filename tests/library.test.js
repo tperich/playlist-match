@@ -153,7 +153,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));
   assert.equal(requests.length, 0);
-  assert.ok(screen().includes("v0.8.1"));
+  assert.ok(screen().includes("v0.8.2"));
   assert.ok(!screen().some(node => node.props?.type === "password"));
   const lookup = () => screen().find(node => node.children?.includes("Find a playlist")).props.onClick();
   await lookup();
@@ -221,6 +221,9 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.ok(screen().includes("2 unique songs · 1 tuning · 1 test"));
   assert.ok(screen().some(node => node.children?.includes("Local test results by song")));
   assert.equal(requests.length, 5);
+  await screen().find(node => node.children?.includes("Evaluate full library")).props.onClick();
+  assert.ok(screen().includes("Full library · Fixed weights"));
+  assert.ok(screen().includes("2 unique songs · 0 tuning · 2 test"));
   const beforeTest = db.contents();
   await screen().find(node => node.children?.includes("Test fresh Spotify data")).props.onClick();
   assert.ok(screen().includes("Fresh Spotify data"));
