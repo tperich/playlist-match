@@ -30,29 +30,55 @@ var PlaylistMatchLibrary = (function () {
     );
   }
 
+  function resultDetails(item) {
+    const prefix = item.present ? "Already in playlist. Excluded from score. " : "";
+    const weak = item.support < 3 || item.coverage < 0.4 ||
+      item.evidence.every(part => part.id === "era" || !part.hits);
+    const warning = weak ? " · Limited evidence" : "";
+    return prefix + Math.round(item.coverage * 100) + "% evidence coverage across " + item.total +
+      (item.total === 1 ? " other song" : " other songs") + warning;
+  }
+
   function Finder({ song, playlists, profiles }) {
     const [busy, setBusy] = React.useState(false);
     const [result, setResult] = React.useState(null);
 
-    const allowGenres = !profiles.size || [...profiles.values()].some(rows =>
-      [...rows.values()].some(row => row.genres.length > 0));
+    const [useGenres, setUseGenres] = React.useState(true);
+    const allowGenres = !profiles.size || [...profiles.values()].some(rows => {
+      for (const row of rows.values()) if (row.genres.length) return true;
+      return false;
+    });
 
     async function find() {
       setBusy(true);
       setResult(null);
       try {
         if (profiles.size) {
-          const matches = PlaylistMatchEngine.matchArtists(song, playlists, profiles);
-          if (matches.length) {
-            setResult({ matches, byArtist: true });
-            return;
+          const local = PlaylistMatchSignals.local;
+          const known = [...profiles.values()].map(rows => rows.get(song.uri));
+          const saved = known.find(row => row?.genres.length);
+          const stored = known.find(row => row?.albumUri || row?.year);
+          const query = { ...song, genres: [] };
+          if (!query.artistUris?.length) query.artistUris = known.find(row => row?.artistUris?.length)?.artistUris;
+          query.albumUri ??= stored?.albumUri;
+          query.year ??= stored?.year;
+          const measure = track => PlaylistMatchSignals.measure(track, playlists, profiles);
+          let matches = PlaylistMatchSignals.rank(measure(query), local);
+          let warning = "";
+          if (allowGenres && useGenres) {
+            const evidence = saved || await PlaylistMatchProfiles.evidenceFor(song, metadata)
+              .catch(() => ({ genres: [], failed: ["wikidata"] }));
+            if (evidence.genres.length) {
+              matches = PlaylistMatchSignals.rank(measure({ ...query, genres: evidence.genres }),
+                { ...local, genre: PlaylistMatchSignals.weights.genre });
+            } else if (evidence.failed?.length) {
+              warning = "Genre lookup unavailable. Using Spotify evidence only.";
+            }
           }
-          if (!allowGenres) {
-            setResult({ message: song.artistUris?.length
-              ? "No other songs share an artist with this track in the analyzed playlists."
-              : "Spotify did not supply artist IDs for this track." });
-            return;
-          }
+          const message = !matches.length
+            ? (warning || "No shared evidence in the analyzed playlists.") : warning;
+          setResult({ matches, message });
+          return;
         }
         const evidence = await PlaylistMatchProfiles.evidenceFor(song, metadata);
         if (evidence.reason === "HTTP 429") {
@@ -60,12 +86,9 @@ var PlaylistMatchLibrary = (function () {
           return;
         }
         const source = evidence.source === "artist" ? song.artists[0] + " (artist)" : "Track";
-        const matches = profiles.size
-          ? PlaylistMatchEngine.matchContents(evidence.genres, playlists, profiles, song.uri)
-          : PlaylistMatchEngine.matchNames(evidence.genres, playlists);
+        const matches = PlaylistMatchEngine.matchNames(evidence.genres, playlists);
         const message = evidence.failed.length ? "Lookup failed: " + evidence.reason + ". Try again later." :
           !evidence.genres.length ? "No genre data available for this song." :
-          !matches.length && profiles.size ? "No shared genres with the analyzed songs. Check coverage under Analyze playlists." :
           !matches.length ? "No playlist names match these genres." : "";
         setResult({ source, evidence, matches, message });
       } catch (error) {
@@ -82,17 +105,20 @@ var PlaylistMatchLibrary = (function () {
       h("p", { className: "pm-muted" }, profiles.size
         ? "Matching songs in " + profiles.size + (profiles.size === 1 ? " analyzed playlist" : " analyzed playlists")
         : "Matching playlist names. Expand Analyze playlists below to match its songs."),
+      profiles.size > 0 && allowGenres && h("label", { className: "pm-all" },
+        h("input", { type: "checkbox", value: "compare-genres", disabled: busy, checked: useGenres,
+          onChange: () => { setUseGenres(!useGenres); setResult(null); } }), "Use saved genres and look up missing track genres"),
       h("button", { className: "pm-button pm-find", disabled: busy, onClick: find },
         busy ? "Finding a playlist..." : "Find a playlist"),
-      h("p", { className: "pm-muted pm-disclosure" }, allowGenres
+      h("p", { className: "pm-muted pm-disclosure" }, allowGenres && useGenres
         ? "Genre lookup sends the track ID and, if needed, first artist ID to Wikidata on cache misses."
-        : "Artist matching runs locally using Spotify credits."),
+        : "Compares Spotify artist IDs, albums and release decades locally."),
       h("div", { role: "status" }, result?.message),
       result?.matches?.length > 0 && h("section", { className: "pm-matches" },
         h("h3", null, "Best matches"),
-        h("p", { className: "pm-muted" }, result.byArtist
-          ? "Ranked by other songs sharing an artist. The bar shows their share of the playlist."
-          : profiles.size ? "Genre similarity based on songs" : "Genre similarity based on playlist names"),
+        h("p", { className: "pm-muted" }, profiles.size
+          ? "Match scores account for similarity, evidence coverage and supporting songs. They are not probabilities."
+          : "Genre similarity based on playlist names"),
         result.matches.slice(0, 5).map((item, index) =>
           h("article", { key: item.uri, className: "pm-match" },
             h("h4", null, (index + 1) + ". " + item.name,
@@ -100,19 +126,97 @@ var PlaylistMatchLibrary = (function () {
             h("div", { className: "pm-meter", "aria-hidden": true },
               h("span", { style: { width: Math.round(item.score * 100) + "%" } })),
             h("p", null, item.explanation),
-            profiles.size > 0 && h("p", { className: "pm-muted" },
-              (item.present ? "Already in playlist. Excluded from score. " : "") +
-              (result.byArtist
-                ? item.identified + " of " + item.total + " songs with artist IDs. " +
-                  (item.identified < item.total ? (item.total - item.identified) + " without artist IDs. " : "") +
-                  (item.count < 3 ? "Limited evidence" : "")
-                : item.covered + " of " + item.total + " songs with genres (" + item.tracks + " track, " + item.artists + " artist fallback)" +
-              (item.covered < 3 ? " \u00b7 Limited evidence" : ""))),
+            item.evidence && h("p", { className: "pm-muted" }, resultDetails(item)),
+            item.evidence && h("details", null,
+              h("summary", null, "Score breakdown"),
+              h("p", null, "Similarity " + (item.similarity * 100).toFixed(1) + "%, evidence coverage " +
+                (item.coverage * 100).toFixed(1) + "%, at least " + item.support + " supporting songs."),
+              item.evidence.map(part => h("p", { key: part.id },
+                part.label + ": " + part.hits + " of " + part.observed + " comparable songs, " +
+                (part.contribution * 100).toFixed(1) + " similarity points"))
+            ),
             h("button", {
               className: "pm-open",
               onClick: () => PlaylistMatchSpotify.create(Spicetify).openPlaylist(item.uri)
             }, "Open playlist")
           ))
+      )
+    );
+  }
+
+  function Evaluation({ profiles, playlists }) {
+    const [report, setReport] = React.useState(null);
+    const [status, setStatus] = React.useState("");
+    const current = React.useRef(null);
+    React.useEffect(() => () => {
+      current.current?.abort();
+      current.current = null;
+    }, []);
+    const names = new Map(playlists.map(p => [p.uri, p.name]));
+    const percent = value => (value * 100).toFixed(1) + "%";
+    async function run(fresh = false) {
+      if (current.current) return;
+      const job = new AbortController();
+      current.current = job;
+      setReport(null);
+      setStatus("Preparing evaluation...");
+      try {
+        let input = profiles;
+        if (fresh) {
+          const choices = playlists.filter(item => profiles.has(item.uri));
+          input = await PlaylistMatchProfiles.analyzeSelection(
+            choices, PlaylistMatchSpotify.create(Spicetify), null, job.signal, info => {
+              if (info.reading !== undefined) setStatus("Reading " + info.reading + "...");
+            }
+          );
+        }
+        const result = await PlaylistMatchEvaluation.run(input, {
+          signal: job.signal, progress: (done, total) => setStatus(done + " / " + total + " songs evaluated")
+        });
+        if (!job.signal.aborted) {
+          setReport({ ...result, fresh });
+          setStatus("");
+        }
+      } catch (error) {
+        if (current.current === job) setStatus(job.signal.aborted ? "Evaluation canceled." : error.message);
+      } finally {
+        current.current = null;
+      }
+    }
+    return h("details", { className: "pm-benchmark" },
+      h("summary", null, "Evaluate recommendations"),
+      h("p", null, "Test up to 150 songs locally. Each song is removed from every candidate. Any original playlist counts as a hit."),
+      h("button", { className: "pm-open", onClick: current.current ? () => current.current?.abort() : () => run() },
+        current.current ? "Cancel evaluation" : "Run local evaluation"),
+      !current.current && h("button", { className: "pm-open", onClick: () => run(true) }, "Test fresh Spotify data"),
+      h("p", { className: "pm-muted" }, "Fresh reads use the same analyzed playlists, skip external providers and leave your saved profiles intact."),
+      h("p", { role: "status" }, status),
+      report && h("div", null,
+        h("strong", null, report.fresh ? "Fresh Spotify data" : "Saved profiles"),
+        report.coverage.spotify === 0 && h("p", { role: "alert" },
+          "No local artist, album or year data in this snapshot. Use Test fresh Spotify data or reanalyze."),
+        report.scores.local.n < 20 && h("p", null, "Small test sample. Check a larger set before changing weights."),
+        h("p", null, report.total + " unique songs · " + report.tuning + " tuning · " + report.scores.local.n + " test"),
+        h("p", null, "Spotify metadata: " + report.coverage.spotify + " · Wikidata genres: " + report.coverage.wikidata),
+        h("p", null, Object.entries(report.coverage).filter(([key]) => PlaylistMatchSignals.signals[key])
+          .map(([key, n]) => PlaylistMatchSignals.signals[key].label + " " + n).join(" · ")),
+        Object.entries(report.providers).map(([id, stats]) => h("p", { key: id },
+          id + ": " + stats.hits + " hits, " + stats.misses + " misses, " + stats.errors + " errors across " + stats.attempts + " songs.")),
+        h("p", null, "Top 1 and Top 3 count any original playlist. MRR averages reciprocal ranks. Coverage counts songs with a result."),
+        h("div", { className: "pm-table-wrap" }, h("table", null,
+          h("thead", null, h("tr", null, ["Signals", "Top 1", "Top 3", "MRR", "Coverage"].map(title => h("th", { key: title }, title)))),
+          h("tbody", null, Object.entries(report.scores).map(([name, score]) =>
+            h("tr", { key: name }, h("td", null, name), h("td", null, percent(score.top1)),
+              h("td", null, percent(score.top3)), h("td", null, score.mrr.toFixed(3)), h("td", null, percent(score.coverage)))))
+        )),
+        h("details", null, h("summary", null, "Local test results by song"),
+          h("ol", null, report.samples.map((sample, i) => h("li", { key: sample.uri },
+            h("strong", null, "Song " + (i + 1) + " (" + sample.uri.slice(-6) + ")"), " · " + sample.memberships.map(uri => names.get(uri)).join(", ") + ": " + (sample.rank ? "first correct rank " + sample.rank :
+              sample.predictions.length ? "no correct playlist" : "no recommendation") +
+            " · Predicted: " + (sample.predictions.map(uri => names.get(uri)).join(", ") || "none"))))),
+
+        h("p", null, "Tuning candidate: " + Object.entries(report.tuned).map(([key, value]) => key + " " + value).join(", ") +
+          ". Scores include songs with no recommendation. Tuning does not change your settings.")
       )
     );
   }
@@ -307,7 +411,7 @@ var PlaylistMatchLibrary = (function () {
     const { playlists, contents, loading, error } = state;
     return h("section", { className: "pm-library" },
       h("h2", null, h("span", { className: "pm-disc", "aria-hidden": true }), "PlaylistMatch",
-        h("small", { className: "pm-muted" }, "v0.7.0")),
+        h("small", { className: "pm-muted" }, "v0.8.0")),
       h("h3", null, "Find a home for your music"),
       loading && h("p", { role: "status" }, state.playlist ? "Reading playlist..." : "Reading library..."),
       error && h("div", { role: "alert" }, error,
@@ -352,10 +456,10 @@ var PlaylistMatchLibrary = (function () {
         h("label", { className: "pm-all" },
           h("input", { type: "checkbox", value: "genres", checked: includeGenres,
             disabled: loading || !!progress || saving, onChange: () => setIncludeGenres(!includeGenres) }),
-          "Include Wikidata genres as a fallback"),
+          "Include Wikidata genres"),
         h("p", { className: "pm-muted" }, includeGenres
-          ? "If no artist overlaps, compare genres. Cache misses send track IDs and first artist IDs to Wikidata. Allow several minutes per 100 songs."
-          : "Uses Spotify artist IDs locally. Each song counts once, even if several artists match."),
+          ? "Combine genres with local signals. Cache misses send track IDs and first artist IDs to Wikidata. Allow several minutes per 100 songs."
+          : "Compare artists, albums and release decades locally. Missing metadata is skipped."),
         playlists?.length > 0 && !progress && !saving && h("button", {
           className: "pm-button", disabled: loading || !selected.size, onClick: analyze
         }, selected.size === 1 ? "Analyze playlist" : "Analyze " + selected.size + " playlists"),
@@ -368,6 +472,7 @@ var PlaylistMatchLibrary = (function () {
           h("button", { className: "pm-button", onClick: () => analysis.current.abort() }, "Cancel analysis")
         ),
         notice && h("p", { role: "status" }, notice),
+        profiles.size >= 2 && h(Evaluation, { key: revision, profiles, playlists }),
         profiles.size > 0 && h("div", null,
           h("button", { className: "pm-open", disabled: loading || !!progress || saving,
             onClick: clearProfiles }, "Clear profiles and match names"),
@@ -379,7 +484,8 @@ var PlaylistMatchLibrary = (function () {
               h("strong", null, p.name),
               h("p", null, summary.identified + " of " + summary.total + " songs with Spotify artist IDs." +
                 (summary.present ? " Selected song already present and excluded." : "")),
-              summary.legacy > 0 && h("p", null, "Analyze again to add artist IDs to this older profile."),
+              h("p", null, summary.albums + " album IDs and " + summary.years + " release years across " + summary.total + " other songs."),
+              summary.legacy > 0 && h("p", null, "Analyze again to add Spotify credits to this older profile."),
               summary.local === 0 && h("p", null, summary.covered + " of " + summary.total + " songs with genres, " +
                 summary.missing + " missing, " + summary.failed + " failed."),
               summary.covered > 0 && h("p", null, summary.tracks + " from track genres, " + summary.artists + " from artist fallback."),

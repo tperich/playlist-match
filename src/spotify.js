@@ -1,8 +1,14 @@
 var PlaylistMatchSpotify = (function () {
   function track(item) {
     if (!/^spotify:track:[a-zA-Z0-9]+$/.test(item?.uri) || !item.name) return null;
+    const album = item.album?.uri || item.metadata?.album_uri;
+    const date = item.album?.year ?? item.album?.date?.year ?? item.album?.date?.isoString ?? item.album?.releaseDate?.isoString ?? item.album?.releaseDate ??
+      item.album?.release_date ?? item.releaseDate?.isoString ?? item.releaseDate ?? item.metadata?.album_year;
+    const year = Number(String(date ?? "").match(/^(\d{4})(?:-|$)/)?.[1]);
     return {
       uri: item.uri,
+      ...(/^spotify:album:[A-Za-z0-9]+$/.test(album) ? { albumUri: album } : {}),
+      ...(year >= 1000 && year <= 2999 ? { year } : {}),
       title: item.name,
       artistUri: item.artists?.[0]?.uri,
       artistUris: [...new Set((item.artists || []).map(artist => artist?.uri)

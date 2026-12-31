@@ -86,3 +86,11 @@
 
 .pm-all { display:flex; align-items:center; gap:10px; padding:12px 0 6px; font-weight:700; cursor:pointer; color:var(--spice-text,#fff); }
 .pm-all input { width:16px; height:16px; accent-color:#1ed760; }
+
+.pm-benchmark { margin-top:18px; padding:12px 0; border-top:1px solid #ffffff20; }
+.pm-table-wrap { width:100%; overflow-x:auto; }
+.pm-benchmark table { width:100%; font-variant-numeric:tabular-nums; border-collapse:collapse; }
+.pm-benchmark th,.pm-benchmark td { padding:7px 6px; border-bottom:1px solid #ffffff20; text-align:right; }
+.pm-benchmark th:first-child,.pm-benchmark td:first-child { text-align:left; }
+.pm-benchmark li { margin:6px 0; }
+.pm-match summary { cursor:pointer; color:var(--spice-subtext,#aaa); font-size:13px; padding-bottom:8px; }

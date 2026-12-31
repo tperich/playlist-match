@@ -35,6 +35,11 @@ var PlaylistMatchStorage = (function () {
       if (!(rows instanceof Map)) continue;
       const valid = [...rows].every(([id, row]) =>
         typeof id === "string" && Array.isArray(row?.genres) &&
+        (row.provenance === undefined || (Array.isArray(row.provenance) &&
+          row.provenance.every(record => typeof record?.provider === "string" &&
+            ["hit", "miss", "error"].includes(record.status)))) &&
+        (row.albumUri === undefined || (typeof row.albumUri === "string" && /^spotify:album:[a-zA-Z0-9]+$/.test(row.albumUri))) &&
+        (row.year === undefined || (Number.isInteger(row.year) && row.year >= 1000 && row.year <= 2999)) &&
         (row.artistUris === undefined || (Array.isArray(row.artistUris) &&
           row.artistUris.every(uri => typeof uri === "string" && /^spotify:artist:[a-zA-Z0-9]+$/.test(uri)))) &&
         row.genres.every(tag => typeof tag?.name === "string" && Number.isFinite(tag.weight)) &&

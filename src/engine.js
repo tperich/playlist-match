@@ -108,12 +108,14 @@ var PlaylistMatchEngine = (function () {
 
   function playlistProfile(rows, excludeUri) {
     const totals = new Map();
-    const stats = { identified: 0, local: 0, legacy: 0, tracks: 0, artists: 0, missing: 0, failed: 0, present: rows.has(excludeUri) };
+    const stats = { identified: 0, albums: 0, years: 0, local: 0, legacy: 0, tracks: 0, artists: 0, missing: 0, failed: 0, present: rows.has(excludeUri) };
     let mass = 0;
     for (const [uri, row] of rows) {
       if (uri === excludeUri) continue;
       if (!row.artistUris) stats.legacy++;
       if (row.artistUris?.length) stats.identified++;
+      if (row.albumUri) stats.albums++;
+      if (row.year) stats.years++;
       if (row.source === "local") { stats.local++; continue; }
       if (row.failed) { stats.failed++; continue; }
       const tags = Object.entries(buildProfile(row.genres)).filter(([, weight]) => weight > 0);
@@ -132,32 +134,6 @@ var PlaylistMatchEngine = (function () {
     return { ...stats, genres, covered: stats.tracks + stats.artists, total: rows.size - Number(stats.present) };
   }
 
-  function matchArtists(song, playlists, profiles) {
-    const artists = new Set(song.artistUris || (song.artistUri ? [song.artistUri] : []));
-    const matches = [];
-    for (const playlist of playlists) {
-      const rows = profiles.get(playlist.uri);
-      if (!rows) continue;
-      const present = rows.has(song.uri);
-      let count = 0;
-      let identified = 0;
-      for (const [uri, row] of rows) {
-        if (uri === song.uri || !row.artistUris?.length) continue;
-        identified++;
-        if (row.artistUris.some(id => artists.has(id))) count++;
-      }
-      if (!count) continue;
-      const total = rows.size - Number(present);
-      matches.push({
-        ...playlist, present, total, identified, count, score: count / total,
-        explanation: count + (count === 1 ? " other song shares" : " other songs share") +
-          " an artist with this track."
-      });
-    }
-    // Prefer repeated evidence, then the more focused playlist for equal counts.
-    return matches.sort((a, b) => b.count - a.count || b.score - a.score);
-  }
-
   function matchContents(tags, playlists, profiles, excludeUri) {
     const candidates = playlists.filter(item => profiles.has(item.uri)).map(item => ({
       ...item, ...playlistProfile(profiles.get(item.uri), excludeUri)
@@ -165,7 +141,7 @@ var PlaylistMatchEngine = (function () {
     return rankPlaylists(tags, candidates).filter(item => item.score > 0);
   }
 
-  return { normalizeTag, buildProfile, weightedJaccard, rankPlaylists, matchNames, playlistProfile, matchArtists, matchContents };
+  return { normalizeTag, buildProfile, weightedJaccard, rankPlaylists, matchNames, playlistProfile, matchContents };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = PlaylistMatchEngine;

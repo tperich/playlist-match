@@ -73,3 +73,13 @@ test("keeps all distinct Spotify artist IDs and skips missing or invalid identit
   const Player = { data: { item: { ...song, artists: [...song.artists, second, second, { name: "Guest" }, null] } } };
   assert.deepEqual(create({ Player }).currentTrack().artistUris, ["spotify:artist:A", "spotify:artist:B"]);
 });
+
+test("reads album URI and release year only when provided and valid", () => {
+  const Player = { data: { item: { ...song, album: { uri: "spotify:album:ABC", releaseDate: "1994-10-02" } } } };
+  const adapter = create({ Player });
+  assert.equal(adapter.currentTrack().year, 1994);
+  assert.equal(adapter.currentTrack().albumUri, "spotify:album:ABC");
+  Player.data.item.album = { uri: "unavailable", year: 0 };
+  assert.equal(adapter.currentTrack().year, undefined);
+  assert.equal(adapter.currentTrack().albumUri, undefined);
+});

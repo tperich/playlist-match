@@ -21,7 +21,7 @@ function database() {
       return tx;
     }
   };
-  return { setFull(value) { databaseFull = value; }, open() {
+  return { contents: () => structuredClone(data), setFull(value) { databaseFull = value; }, open() {
     const request = { result: db };
     queueMicrotask(() => request.onsuccess());
     return request;
@@ -153,7 +153,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));
   assert.equal(requests.length, 0);
-  assert.ok(screen().includes("v0.7.0"));
+  assert.ok(screen().includes("v0.8.0"));
   assert.ok(!screen().some(node => node.props?.type === "password"));
   const lookup = () => screen().find(node => node.children?.includes("Find a playlist")).props.onClick();
   await lookup();
@@ -193,12 +193,11 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.equal(requests.length, 4);
   assert.ok(screen().includes("Matching songs in 1 analyzed playlist"));
   await lookup();
-  assert.ok(screen().includes("2 other songs share an artist with this track."));
+  assert.ok(screen().some(value => typeof value === "string" && value.includes("Shared artist (2/2)")));
   Player.data.item = { ...song, uri: "spotify:track:GGGGGGGGGGGGGGGGGGGGGG", artists: [{ name: "Different", uri: "spotify:artist:FFFFFFFFFFFFFFFFFFFFFF" }] };
   changed();
   await lookup();
-  assert.ok(screen().includes("Genre similarity based on songs"));
-  assert.ok(screen().includes("2 of 2 songs with genres (2 track, 0 artist fallback) \u00b7 Limited evidence"));
+  assert.ok(screen().includes("Shared genres (2/2)"));
   assert.equal(requests.length, 5);
   toggle(empty.uri);
   toggle("genres");
@@ -211,15 +210,32 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   Player.data.item = { ...song, uri: "spotify:track:EEEEEEEEEEEEEEEEEEEEEE" };
   changed();
   await lookup();
-  assert.ok(screen().includes("1 other song shares an artist with this track."));
+  assert.ok(screen().includes("Shared artist (1/1)"));
   assert.equal(requests.length, 5);
+  const evaluate = () => screen().find(node => node.children?.includes("Run local evaluation")).props.onClick();
+  await evaluate();
+  assert.ok(screen().some(node => node.children?.includes("At least two distinct songs are needed.")));
+  rows.push({ ...song, uri: "spotify:track:HHHHHHHHHHHHHHHHHHHHHH" });
+  await screen().find(node => node.children?.includes("Analyze 2 playlists")).props.onClick();
+  await evaluate();
+  assert.ok(screen().includes("2 unique songs · 1 tuning · 1 test"));
+  assert.ok(screen().some(node => node.children?.includes("Local test results by song")));
+  assert.equal(requests.length, 5);
+  const beforeTest = db.contents();
+  await screen().find(node => node.children?.includes("Test fresh Spotify data")).props.onClick();
+  assert.ok(screen().includes("Fresh Spotify data"));
+  assert.ok(screen().includes("Matching songs in 2 analyzed playlists"));
+  assert.equal(requests.length, 5);
+  assert.deepEqual(db.contents(), beforeTest);
+  rows.pop();
+  await screen().find(node => node.children?.includes("Analyze 2 playlists")).props.onClick();
   const reads = offsets.length;
   await restart();
   assert.ok(screen().includes("Matching songs in 2 analyzed playlists"));
   assert.ok(all().checked);
   assert.equal(offsets.length, reads);
   await lookup();
-  assert.ok(screen().includes("1 other song shares an artist with this track."));
+  assert.ok(screen().includes("Shared artist (1/1)"));
   assert.equal(requests.length, 5);
   toggle(empty.uri);
   const canceled = analyze();

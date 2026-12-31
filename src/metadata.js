@@ -67,13 +67,38 @@ var PlaylistMatchMetadata = (function () {
   function create(engine, storage, { now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), timeout = 15000 } = {}) {
     const pending = new Map();
     const queues = new Map();
+    const batches = new Map();
+
+    // Providers with an ordered batch endpoint opt in. The surrounding read()
+    // still handles caching, failures and deduplication per identity.
+    function dispatch(provider, song) {
+      if (!provider.lookupBatch) return schedule(provider, song);
+      let batch = batches.get(provider.id);
+      if (!batch) {
+        batch = [];
+        batches.set(provider.id, batch);
+        Promise.resolve().then(() => {
+          batches.delete(provider.id);
+          const size = Number.isSafeInteger(provider.batchSize) && provider.batchSize > 0 ? provider.batchSize : 1;
+          for (let i = 0; i < batch.length; i += size) {
+            const chunk = batch.slice(i, i + size);
+            schedule({ ...provider, lookup: (songs, signal) => provider.lookupBatch(songs, signal) },
+              chunk.map(item => item.song)).then(results => {
+                if (!Array.isArray(results) || results.length !== chunk.length) throw Error("Invalid batch length");
+                chunk.forEach((item, index) => item.resolve(results[index]));
+              }).catch(error => chunk.forEach(item => item.reject(error)));
+          }
+        });
+      }
+      return new Promise((resolve, reject) => batch.push({ song, resolve, reject }));
+    }
 
     function schedule(provider, song) {
-      const queue = provider.id.split("-")[0];
+      const queue = provider.group || provider.id.split("-")[0];
       const previous = queues.get(queue) || Promise.resolve();
       const result = previous.then(async () => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeout);
+        const timer = setTimeout(() => controller.abort(), provider.timeoutMs ?? timeout);
         try {
           return await provider.lookup(song, controller.signal);
         } finally {
@@ -81,7 +106,7 @@ var PlaylistMatchMetadata = (function () {
         }
       });
       // Leave a full second after completion, even on failed requests.
-      queues.set(queue, result.then(() => sleep(1100), () => sleep(1100)));
+      queues.set(queue, result.then(() => sleep(provider.intervalMs ?? 1100), () => sleep(provider.intervalMs ?? 1100)));
       return result;
     }
 
@@ -97,7 +122,7 @@ var PlaylistMatchMetadata = (function () {
         if (cached?.expires > now() && Array.isArray(cached.tags)) return Promise.resolve({ tags: cached.tags, reason: cached.reason, cached: true });
       } catch { /* Storage may be disabled or corrupt. */ }
 
-      const task = schedule(provider, song).then(response => {
+      const task = dispatch(provider, song).then(response => {
         const rows = Array.isArray(response) ? response : response.tags;
         const reason = response.reason;
         const tags = rows.filter(row => typeof row?.name === "string" && Number.isFinite(Number(row.count)) && Number(row.count) > 0);
@@ -121,14 +146,23 @@ var PlaylistMatchMetadata = (function () {
         const peak = tags.reduce((max, tag) => Math.max(max, Number(tag.count)), 0);
         return tags.map(tag => ({ name: tag.name, weight: Number(tag.count) / peak }));
       });
+      const provenance = results.map((result, index) => ({
+        provider: providers[index].id, cached: !!result.cached,
+        status: result.failed ? "error" : result.tags.length ? "hit" : "miss",
+        reason: result.reason
+      }));
       const names = flag => providers.filter((_, index) => results[index][flag]).map(provider => provider.id);
       return {
+        provenance,
         genres: Object.entries(engine.buildProfile(tags)).map(([name, weight]) => ({ name, weight })),
         ...(results.length === 1 && results[0].reason ? { reason: results[0].reason } : {}),
         failed: names("failed"), cached: names("cached")
       };
     }
-    return { lookup };
+    async function lookupMany(songs, providers) {
+      return Promise.all(songs.map(song => lookup(song, providers)));
+    }
+    return { lookup, lookupMany };
   }
 
   return { create, wikidata, musicBrainz, fetchJson };
