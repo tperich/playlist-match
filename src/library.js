@@ -154,7 +154,7 @@ var PlaylistMatchLibrary = (function () {
     }, []);
     const names = new Map(playlists.map(p => [p.uri, p.name]));
     const percent = value => (value * 100).toFixed(1) + "%";
-    async function run(fresh = false) {
+    async function run(fresh = false, full = false) {
       if (current.current) return;
       const job = new AbortController();
       current.current = job;
@@ -170,7 +170,7 @@ var PlaylistMatchLibrary = (function () {
             }
           );
         }
-        const result = await PlaylistMatchEvaluation.run(input, {
+        const result = await PlaylistMatchEvaluation.run(input, { full,
           signal: job.signal, progress: (done, total) => setStatus(done + " / " + total + " songs evaluated")
         });
         if (!job.signal.aborted) {
@@ -185,18 +185,22 @@ var PlaylistMatchLibrary = (function () {
     }
     return h("details", { className: "pm-benchmark" },
       h("summary", null, "Evaluate recommendations"),
-      h("p", null, "Test up to 150 songs locally. Each song is removed from every candidate. Any original playlist counts as a hit."),
+      h("p", null, "Full library tests every saved song with fixed weights. The quick test samples up to 150 songs and tunes separately. Each song is removed from every playlist before ranking."),
+      !current.current && h("button", { className: "pm-button", onClick: () => run(false, true) }, "Evaluate full library"),
       h("button", { className: "pm-open", onClick: current.current ? () => current.current?.abort() : () => run() },
         current.current ? "Cancel evaluation" : "Run local evaluation"),
       !current.current && h("button", { className: "pm-open", onClick: () => run(true) }, "Test fresh Spotify data"),
       h("p", { className: "pm-muted" }, "Fresh reads use the same analyzed playlists, skip external providers and leave your saved profiles intact."),
       h("p", { role: "status" }, status),
       report && h("div", null,
-        h("strong", null, report.fresh ? "Fresh Spotify data" : "Saved profiles"),
+        h("strong", null, report.full ? "Full library · Fixed weights" : report.fresh ? "Fresh Spotify data" : "Saved profiles"),
         report.coverage.spotify === 0 && h("p", { role: "alert" },
           "No local artist, album or year data in this snapshot. Use Test fresh Spotify data or reanalyze."),
         report.scores.local.n < 20 && h("p", null, "Small test sample. Check a larger set before changing weights."),
         h("p", null, report.total + " unique songs · " + report.tuning + " tuning · " + report.scores.local.n + " test"),
+        report.full && h("p", null, report.playlistCount + " playlists · " + report.first + " first-choice hits · " +
+          report.three + " top-three hits · " + report.abstained + " unanswered · " + report.multi +
+          " songs in multiple playlists · " + report.isolated + " with only single-song destinations"),
         h("p", null, "Spotify metadata: " + report.coverage.spotify + " · Wikidata genres: " + report.coverage.wikidata),
         h("p", null, Object.entries(report.coverage).filter(([key]) => PlaylistMatchSignals.signals[key])
           .map(([key, n]) => PlaylistMatchSignals.signals[key].label + " " + n).join(" · ")),
@@ -209,13 +213,13 @@ var PlaylistMatchLibrary = (function () {
             h("tr", { key: name }, h("td", null, name), h("td", null, percent(score.top1)),
               h("td", null, percent(score.top3)), h("td", null, score.mrr.toFixed(3)), h("td", null, percent(score.coverage)))))
         )),
-        h("details", null, h("summary", null, "Local test results by song"),
-          h("ol", null, report.samples.map((sample, i) => h("li", { key: sample.uri },
+        h("details", null, h("summary", null, report.full && report.total > 150 ? "First 150 local test results" : "Local test results by song"),
+          h("ol", null, report.samples.slice(0, 150).map((sample, i) => h("li", { key: sample.uri },
             h("strong", null, "Song " + (i + 1) + " (" + sample.uri.slice(-6) + ")"), " · " + sample.memberships.map(uri => names.get(uri)).join(", ") + ": " + (sample.rank ? "first correct rank " + sample.rank :
               sample.predictions.length ? "no correct playlist" : "no recommendation") +
             " · Predicted: " + (sample.predictions.map(uri => names.get(uri)).join(", ") || "none"))))),
 
-        h("p", null, "Tuning candidate: " + Object.entries(report.tuned).map(([key, value]) => key + " " + value).join(", ") +
+        report.tuned && h("p", null, "Tuning candidate: " + Object.entries(report.tuned).map(([key, value]) => key + " " + value).join(", ") +
           ". Scores include songs with no recommendation. Tuning does not change your settings.")
       )
     );
@@ -431,7 +435,7 @@ var PlaylistMatchLibrary = (function () {
     const { playlists, contents, loading, error } = state;
     return h("section", { className: "pm-library" },
       h("h2", null, h("span", { className: "pm-disc", "aria-hidden": true }), "PlaylistMatch",
-        h("small", { className: "pm-muted" }, "v0.8.1")),
+        h("small", { className: "pm-muted" }, "v0.8.2")),
       h("h3", null, "Find a home for your music"),
       loading && h("p", { role: "status" }, state.playlist ? "Reading playlist..." : "Reading library..."),
       error && h("div", { role: "alert" }, error,
