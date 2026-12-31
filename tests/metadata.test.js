@@ -105,3 +105,22 @@ test("distinguishes missing IDs, missing genres and retryable failures", async (
   assert.equal((await service.lookup(song, [provider])).reason, "HTTP 429");
   assert.equal(service.entries.size, 0);
 });
+
+test("batches uncached IDs, preserves order, records provenance and isolates malformed batches", async () => {
+  const service = setup();
+  const calls = [];
+  const batch = { id: "sample-tags", cacheKey: track => track.uri, batchSize: 2, lookupBatch: async songs => {
+    calls.push(songs.length);
+    return songs.map(item => [{ name: item.title, count: 1 }]);
+  } };
+  const items = ["rock", "jazz", "soul"].map(title => ({ title, uri: title }));
+  const result = await service.lookupMany([...items, items[0]], [batch]);
+  assert.deepEqual(calls, [2, 1]);
+  assert.deepEqual(result.map(row => row.genres[0].name), ["rock", "jazz", "soul", "rock"]);
+  assert.equal(result[0].provenance[0].status, "hit");
+  assert.ok((await service.lookup(items[0], [batch])).provenance[0].cached);
+  const broken = { ...batch, id: "empty-batch", lookupBatch: async () => [] };
+  const partial = await service.lookup(items[0], [broken, batch]);
+  assert.equal(partial.provenance[0].status, "error");
+  assert.equal(partial.genres[0].name, "rock");
+});

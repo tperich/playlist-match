@@ -67,3 +67,30 @@
 .pm-analysis .pm-open { margin-top:14px; }
 .pm-profile { margin-top:12px; padding:12px; border:1px solid #ffffff26; border-radius:10px; }
 .pm-profile strong { color:var(--spice-text,#fff); }
+
+.pm-picker { max-height:240px; overflow:auto; margin:8px 0; }
+.pm-choice { display:flex; align-items:center; gap:12px; border-bottom:1px solid #ffffff15; }
+.pm-choice label { flex:1; display:flex; align-items:center; gap:10px; padding:10px 0; cursor:pointer; overflow-wrap:anywhere; color:var(--spice-text,#fff); }
+.pm-choice input { accent-color:#1ed760; width:16px; height:16px; flex:none; }
+.pm-preview { background:none; border:0; cursor:pointer; color:inherit; padding:8px; }
+.pm-preview:hover { text-decoration:underline; }
+.pm-choice[aria-busy="true"] { background:#1ed76012; }
+.pm-choice[aria-busy="true"] label { color:var(--spice-button-active,#1ed760); }
+.pm-spinner,.pm-done { flex:none; width:14px; height:14px; color:#1ed760; }
+.pm-spinner { box-sizing:border-box; border:2px solid #1ed76046; border-top-color:currentColor; border-radius:50%; animation:pm-spin .8s linear infinite; }
+.pm-done { font-weight:700; line-height:14px; text-align:center; }
+@keyframes pm-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .pm-spinner { animation:none; border-right-color:currentColor; } }
+.pm-choice label { min-width:0; }
+.pm-count { flex:none; white-space:nowrap; font-size:12px; font-variant-numeric:tabular-nums; color:var(--spice-subtext,#aaa); }
+
+.pm-all { display:flex; align-items:center; gap:10px; padding:12px 0 6px; font-weight:700; cursor:pointer; color:var(--spice-text,#fff); }
+.pm-all input { width:16px; height:16px; accent-color:#1ed760; }
+
+.pm-benchmark { margin-top:18px; padding:12px 0; border-top:1px solid #ffffff20; }
+.pm-table-wrap { width:100%; overflow-x:auto; }
+.pm-benchmark table { width:100%; font-variant-numeric:tabular-nums; border-collapse:collapse; }
+.pm-benchmark th,.pm-benchmark td { padding:7px 6px; border-bottom:1px solid #ffffff20; text-align:right; }
+.pm-benchmark th:first-child,.pm-benchmark td:first-child { text-align:left; }
+.pm-benchmark li { margin:6px 0; }
+.pm-match summary { cursor:pointer; color:var(--spice-subtext,#aaa); font-size:13px; padding-bottom:8px; }

@@ -108,10 +108,15 @@ var PlaylistMatchEngine = (function () {
 
   function playlistProfile(rows, excludeUri) {
     const totals = new Map();
-    const stats = { tracks: 0, artists: 0, missing: 0, failed: 0, present: rows.has(excludeUri) };
+    const stats = { identified: 0, albums: 0, years: 0, local: 0, legacy: 0, tracks: 0, artists: 0, missing: 0, failed: 0, present: rows.has(excludeUri) };
     let mass = 0;
     for (const [uri, row] of rows) {
       if (uri === excludeUri) continue;
+      if (!row.artistUris) stats.legacy++;
+      if (row.artistUris?.length) stats.identified++;
+      if (row.albumUri) stats.albums++;
+      if (row.year) stats.years++;
+      if (row.source === "local") { stats.local++; continue; }
       if (row.failed) { stats.failed++; continue; }
       const tags = Object.entries(buildProfile(row.genres)).filter(([, weight]) => weight > 0);
       if (!tags.length) { stats.missing++; continue; }
