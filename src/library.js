@@ -289,6 +289,7 @@ var PlaylistMatchLibrary = (function () {
     const [storageWarning, setStorageWarning] = React.useState("");
     const [progress, setProgress] = React.useState(null);
     const [notice, setNotice] = React.useState("");
+    const [partial, setPartial] = React.useState(null);
     const analysis = React.useRef(null);
     const [includeGenres, setIncludeGenres] = React.useState(false);
     const [selected, setSelected] = React.useState(new Set());
@@ -302,11 +303,13 @@ var PlaylistMatchLibrary = (function () {
       if (next.has(uri)) next.delete(uri);
       else next.add(uri);
       setSelected(next);
+      setPartial(null);
       setNotice("");
     }
 
     function toggleAll() {
       setSelected(selected.size === state.playlists.length ? new Set() : new Set(state.playlists.map(p => p.uri)));
+      setPartial(null);
       setNotice("");
     }
 
@@ -316,10 +319,33 @@ var PlaylistMatchLibrary = (function () {
         if (state.account) await PlaylistMatchStorage.clear(state.account);
         setSnapshot({ profiles: new Map() });
         setSelected(new Set());
+        setPartial(null);
         setNotice("");
         setStorageWarning("");
       } catch {
         setStorageWarning("Could not delete saved profiles. Please retry.");
+      } finally {
+        setSaving(false);
+      }
+    }
+
+    async function publish(updated, job) {
+      setSaving(true);
+      try {
+        let timestamp;
+        try {
+          timestamp = await PlaylistMatchStorage.save(state.account, updated);
+          setStorageWarning("");
+        } catch {
+          setStorageWarning("Could not save this comparison. It is available only on this page. Any previous saved set remains on disk.");
+        }
+        if (job?.signal.aborted) return;
+        setSnapshot({ profiles: updated, savedAt: timestamp });
+        set({ ...state, contents: null, playlist: null });
+        setRevision(revision + 1);
+        setSelected(new Set(updated.keys()));
+        setPartial(null);
+        setNotice("Analysis complete. Click Find a playlist to compare the selected playlists.");
       } finally {
         setSaving(false);
       }
@@ -331,30 +357,23 @@ var PlaylistMatchLibrary = (function () {
       const job = new AbortController();
       analysis.current = job;
       setProgress({ active: [choices[0].uri], reading: choices[0].name, done: 0, total: choices.length });
+      setPartial(null);
       setNotice("");
+      const skipped = [];
       try {
         const updated = await PlaylistMatchProfiles.analyzeSelection(
-          choices, PlaylistMatchSpotify.create(Spicetify), includeGenres ? metadata : null, job.signal, setProgress
+          choices, PlaylistMatchSpotify.create(Spicetify), includeGenres ? metadata : null, job.signal,
+          setProgress, issue => skipped.push(issue)
         );
-        if (!job.signal.aborted) {
-          setSaving(true);
-          let timestamp;
-          try {
-            timestamp = await PlaylistMatchStorage.save(state.account, updated);
-            setStorageWarning("");
-          } catch {
-            setStorageWarning("Could not save this comparison. It is available only on this page. Any previous saved set remains on disk.");
-          }
-          if (job.signal.aborted) return;
-          setSnapshot({ profiles: updated, savedAt: timestamp });
-          set({ ...state, contents: null, playlist: null });
-          setRevision(revision + 1);
-          setNotice("Analysis complete. Click Find a playlist to compare the selected playlists.");
+        if (job.signal.aborted) return;
+        if (skipped.length) {
+          setPartial({ updated, skipped });
+          return;
         }
+        await publish(updated, job);
       } catch (error) {
         setNotice(job.signal.aborted ? "Analysis canceled. Completed lookups remain cached." : error.message);
       } finally {
-        setSaving(false);
         setProgress(null);
         analysis.current = null;
       }
@@ -371,6 +390,7 @@ var PlaylistMatchLibrary = (function () {
 
     async function read(playlist) {
       current.current?.abort();
+      setPartial(null);
       setNotice("");
       const request = new AbortController();
       current.current = request;
@@ -411,7 +431,7 @@ var PlaylistMatchLibrary = (function () {
     const { playlists, contents, loading, error } = state;
     return h("section", { className: "pm-library" },
       h("h2", null, h("span", { className: "pm-disc", "aria-hidden": true }), "PlaylistMatch",
-        h("small", { className: "pm-muted" }, "v0.8.0")),
+        h("small", { className: "pm-muted" }, "v0.8.1")),
       h("h3", null, "Find a home for your music"),
       loading && h("p", { role: "status" }, state.playlist ? "Reading playlist..." : "Reading library..."),
       error && h("div", { role: "alert" }, error,
@@ -470,6 +490,17 @@ var PlaylistMatchLibrary = (function () {
             : progress.done + " / " + progress.total + " unique songs checked, " + progress.hits + " cached lookups"),
           h("progress", { "aria-label": progress.reading !== undefined ? "Playlists read" : "Songs analyzed", value: progress.done, max: progress.total }),
           h("button", { className: "pm-button", onClick: () => analysis.current.abort() }, "Cancel analysis")
+        ),
+        partial && h("div", { role: "alert", className: "pm-profile" },
+          h("strong", null, partial.updated.size + " of " + (partial.updated.size + partial.skipped.length) +
+            " playlists ready. Your previous comparison is unchanged."),
+          h("p", null, "Spotify returned incomplete data twice for the following playlists:"),
+          h("ul", null, partial.skipped.map(({ playlist, reason }) =>
+            h("li", { key: playlist.uri }, playlist.name + " — " + reason))),
+          partial.updated.size > 0 && h("button", { className: "pm-button", disabled: saving || loading,
+            onClick: () => publish(partial.updated) }, "Use completed playlists only"),
+          h("button", { className: "pm-open", disabled: saving || loading,
+            onClick: () => setPartial(null) }, "Discard this run")
         ),
         notice && h("p", { role: "status" }, notice),
         profiles.size >= 2 && h(Evaluation, { key: revision, profiles, playlists }),

@@ -60,23 +60,60 @@ var PlaylistMatchSpotify = (function () {
     async function tracks(uri, signal) {
       const api = client?.Platform?.PlaylistAPI;
       if (!api?.getContents) throw new Error("Spicetify PlaylistAPI is unavailable.");
-      let offset = 0;
-      const unique = new Map();
-      while (true) {
+      // Some Spotify clients echo zero for every page. Only accept an
+      // ambiguous offset if the returned rows demonstrate forward progress.
+      function pageError(offset, detail) {
+        const error = new Error("Unexpected playlist page at entry " + (offset + 1) + ": " + detail);
+        error.code = "PLAYLIST_PAGE";
+        return error;
+      }
+
+      function number(value) {
+        if (typeof value === "string" && /^\d+$/.test(value)) value = Number(value);
+        return Number.isSafeInteger(value) && value >= 0 ? value : null;
+      }
+
+      async function scan() {
+        let offset = 0;
+        let total;
+        const unique = new Map();
+        const pages = new Set();
+        do {
+          signal?.throwIfAborted();
+          const page = await api.getContents(uri, { offset, limit: 50 });
+          signal?.throwIfAborted();
+          const items = page?.items;
+          if (!Array.isArray(items)) throw pageError(offset, "missing items.");
+          const reported = page.offset == null ? null : number(page.offset);
+          if (page.offset != null && reported !== 0 && reported !== offset) {
+            throw pageError(offset, "Spotify reported offset " + (reported ?? "unknown") + ".");
+          }
+          const length = number(page.totalLength);
+          if (length === null || length < offset + items.length) {
+            throw pageError(offset, "invalid total for " + items.length + " returned entries.");
+          }
+          if (total !== undefined && total !== length) throw pageError(offset, "playlist size changed during scan.");
+          total = length;
+          if (!items.length && offset < total) throw pageError(offset, "incomplete playlist (" + offset + " of " + total + ").");
+          const signature = JSON.stringify(items.map(row => [row?.uid, row?.uri]));
+          if (reported !== offset && pages.has(signature)) throw pageError(offset, "Spotify repeated a previous page.");
+          pages.add(signature);
+          for (const row of items) {
+            const song = track(row);
+            if (song) unique.set(song.uri, song);
+          }
+          offset += items.length;
+        } while (offset < total);
+        return { tracks: [...unique.values()], total };
+      }
+
+      try {
+        return await scan();
+      } catch (error) {
         signal?.throwIfAborted();
-        const page = await api.getContents(uri, { offset, limit: 50 });
-        signal?.throwIfAborted();
-        if (!Array.isArray(page?.items) || page.offset !== offset ||
-            !Number.isSafeInteger(page.totalLength) || page.totalLength < offset + page.items.length) {
-          throw new Error("Unexpected playlist page. Refresh the library and retry.");
-        }
-        for (const row of page.items) {
-          const song = track(row);
-          if (song) unique.set(song.uri, song);
-        }
-        offset += page.items.length;
-        if (offset === page.totalLength) return { tracks: [...unique.values()], total: offset };
-        if (!page.items.length) throw new Error("Spotify returned an incomplete playlist.");
+        if (error.code !== "PLAYLIST_PAGE") throw error;
+        // Start from zero once so a concurrent edit cannot splice two snapshots.
+        return scan();
       }
     }
 

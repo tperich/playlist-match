@@ -10,6 +10,10 @@ Before analysis, matching uses playlist names. After analysis it compares only t
 
 Reanalyze after editing songs. Saved profiles are snapshots and do not expire when individual metadata cache entries expire. Clearing profiles removes this account's comparison and keeps the separate genre lookup cache. Clearing Spotify app data can remove local results. A storage warning means changes may only be available in the current session. Each run rereads selected playlists, looks up each distinct song once across the batch and replaces the entire comparison set only on success. Refresh the library to discover new playlists. **Try demo matching** runs offline fixtures.
 
+### Recovering a playlist scan
+
+Some Spotify clients report zero or omit the offset on later pages. PlaylistMatch advances by the raw number of entries, checks for repeated pages and retries an inconsistent read from the beginning once. If Spotify still supplies a malformed page, the batch continues and lists skipped playlist names and entry positions. No rows from an incomplete playlist are scored. Choose **Use completed playlists only** to replace your saved set with the successful playlists or **Discard this run** to leave it alone. Network failures and cancellation still stop the scan. Preview and fresh evaluation require complete reads.
+
 ## Scoring and evaluation
 
 The local baseline compares Spotify artist credits (25), album identity (15) and release decade (5) when Spotify supplies them. Reanalyze older profiles once to add these fields. Album dates describe the available edition. Each URI counts once, and the selected track is left out of every candidate. A credit match counts once even when several artists overlap.

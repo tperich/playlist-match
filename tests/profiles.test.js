@@ -139,3 +139,26 @@ test("local analysis retains every artist credit without external genre evidence
   assert.equal(summary.missing, 0);
   assert.equal(summary.identified, 2);
 });
+
+test("reads all 101 lists despite a malformed page and never keeps fragments of a skipped list", async () => {
+  const choices = Array.from({ length: 101 }, (_, i) => ({ uri: "playlist" + i, name: "List " + i }));
+  const create = require("../src/spotify").create;
+  const calls = [];
+  const spotify = create({ Platform: { PlaylistAPI: { getContents: async (uri, { offset }) => {
+    calls.push(uri);
+    if (uri === "playlist55") return { offset: 0, items: [{ uri: "spotify:track:ONLYBAD", name: "bad" }], totalLength: 2 };
+    return { offset: 0, items: [{ ...song, name: "example" }], totalLength: 1 };
+  } } } });
+  const skipped = [];
+  const events = [];
+  const result = await profiles.analyzeSelection(choices, spotify, null, signal, info => events.push(info), issue => skipped.push(issue));
+  assert.equal(result.size, 100);
+  assert.equal(result.has("playlist55"), false);
+  assert.ok(result.has("playlist100"));
+  assert.equal(skipped.length, 1);
+  assert.equal(skipped[0].playlist.name, "List 55");
+  assert.match(skipped[0].reason, /entry 2/);
+  assert.equal(events.filter(e => e.reading !== undefined).at(-1).done, 100);
+  assert.equal(events.at(-1).total, 1);
+  assert.equal(calls.length, 104);
+});

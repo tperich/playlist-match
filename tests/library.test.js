@@ -68,7 +68,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
     PlaylistAPI: { getContents: async (uri, { offset, limit }) => {
       offsets.push(offset);
       const items = uri === list.uri ? rows : [];
-      return { offset, totalLength: items.length, items: items.slice(offset, offset + limit) };
+      return { offset: 0, totalLength: items.length, items: items.slice(offset, offset + limit) };
     } }
   };
 
@@ -153,7 +153,7 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   await choose(empty.uri);
   assert.ok(screen().includes("Empty playlist"));
   assert.equal(requests.length, 0);
-  assert.ok(screen().includes("v0.8.0"));
+  assert.ok(screen().includes("v0.8.1"));
   assert.ok(!screen().some(node => node.props?.type === "password"));
   const lookup = () => screen().find(node => node.children?.includes("Find a playlist")).props.onClick();
   await lookup();
@@ -229,6 +229,27 @@ test("library UI handles paused playback, nested paging, empty lists and refresh
   assert.deepEqual(db.contents(), beforeTest);
   rows.pop();
   await screen().find(node => node.children?.includes("Analyze 2 playlists")).props.onClick();
+  const originalRead = Platform.PlaylistAPI.getContents;
+  const originalSnapshot = db.contents();
+  Platform.PlaylistAPI.getContents = async (uri, options) => uri === empty.uri
+    ? { offset: 0, items: [song], totalLength: 2 }
+    : originalRead(uri, options);
+  const retryBatch = () => screen().find(node => node.children?.includes("Analyze 2 playlists")).props.onClick();
+  await retryBatch();
+  assert.deepEqual(db.contents(), originalSnapshot);
+  assert.ok(screen().includes("1 of 2 playlists ready. Your previous comparison is unchanged."));
+  assert.ok(screen().some(node => typeof node === "string" && node.startsWith(empty.name + " ") && node.includes("entry 2")));
+  screen().find(node => node.children?.includes("Discard this run")).props.onClick();
+  assert.deepEqual(db.contents(), originalSnapshot);
+  await retryBatch();
+  await screen().find(node => node.children?.includes("Use completed playlists only")).props.onClick();
+  assert.ok(screen().includes("Matching songs in 1 analyzed playlist"));
+  await restart();
+  assert.ok(!all().checked);
+  assert.ok(screen().includes("Matching songs in 1 analyzed playlist"));
+  Platform.PlaylistAPI.getContents = originalRead;
+  toggle(empty.uri);
+  await retryBatch();
   const reads = offsets.length;
   await restart();
   assert.ok(screen().includes("Matching songs in 2 analyzed playlists"));

@@ -44,14 +44,24 @@ var PlaylistMatchProfiles = (function (providers) {
     return rows;
   }
 
-  async function analyzeSelection(playlists, spotify, metadata, signal, progress) {
+  async function analyzeSelection(playlists, spotify, metadata, signal, progress, onSkip) {
     const members = new Map();
     const distinct = new Map();
     const owners = new Map();
-    for (const playlist of playlists) {
+    for (const [index, playlist] of playlists.entries()) {
       signal.throwIfAborted();
-      progress({ active: [playlist.uri], reading: playlist.name, done: members.size, total: playlists.length });
-      const { tracks } = await spotify.tracks(playlist.uri, signal);
+      progress({ active: [playlist.uri], reading: playlist.name, done: index, total: playlists.length });
+      let tracks;
+      try {
+        ({ tracks } = await spotify.tracks(playlist.uri, signal));
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!onSkip || error.code !== "PLAYLIST_PAGE") {
+          throw Error("Could not read " + playlist.name + ": " + error.message, { cause: error });
+        }
+        onSkip({ playlist, reason: error.message });
+        continue;
+      }
       signal.throwIfAborted();
       const ids = new Set();
       for (const song of tracks) {
